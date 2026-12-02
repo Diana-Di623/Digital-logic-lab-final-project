@@ -75,13 +75,13 @@ module clk_wiz_25MHZ_clk_wiz
   output        locked,
   input         clk_in1
  );
-  // Input buffering
+  // Input buffering is instantiated once in lab12_top.  This generated
+  // wrapper must not add a second IBUF because clk100 also clocks other
+  // 100 MHz logic in the top-level design.
   //------------------------------------
 wire clk_in1_clk_wiz_25MHZ;
 wire clk_in2_clk_wiz_25MHZ;
-  IBUF clkin1_ibufg
-   (.O (clk_in1_clk_wiz_25MHZ),
-    .I (clk_in1));
+  assign clk_in1_clk_wiz_25MHZ = clk_in1;
 
 
 

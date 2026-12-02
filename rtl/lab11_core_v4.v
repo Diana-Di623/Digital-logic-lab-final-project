@@ -26,7 +26,9 @@ module lab11_core_v4 #(
     output wire vga_vs,
     output wire [3:0] vga_r,
     output wire [3:0] vga_g,
-    output wire [3:0] vga_b
+    output wire [3:0] vga_b,
+    output wire [7:0] ps2_scan,
+    output wire       ps2_scan_valid
 );
 
 
@@ -39,6 +41,10 @@ module lab11_core_v4 #(
         .clk(clk25), .rst(rst), .ps2_clk(ps2_clk), .ps2_data(ps2_data),
         .code(scan), .valid(scan_valid), .is_break(is_break), .is_ext(is_ext)
     );
+
+    // 给板级音频电子琴复用同一份接收结果，避免重复采样 PS/2 总线。
+    assign ps2_scan       = scan;
+    assign ps2_scan_valid = scan_valid;
 
     wire [7:0] k_ascii;
     wire       k_valid;

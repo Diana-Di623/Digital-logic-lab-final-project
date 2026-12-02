@@ -5,8 +5,8 @@
 // 核的实际端口（v4_mmio_v8 的 lab11_core_v4）：
 //   clk25, rst, ps2_clk, ps2_data, uart_txd_in, uart_rxd_out,
 //   vga_hs, vga_vs, vga_r[3:0], vga_g[3:0], vga_b[3:0]
-//   参数 INIT_FILE（统一 RAM 的初值，$readmemh 用）→ 这里用**绝对路径**覆盖，
-//   避免 Vivado 以项目目录为基准找不到 shell.hex。
+//   参数 INIT_FILE（统一 RAM 的初值，$readmemh 用）相对 unified_ram.v
+//   所在的 rtl/ 目录解析，因此 ../sw/v4_image.hex 指向程序镜像。
 //
 // 引脚（Nexys A7-100T）：
 //   CLK100MHZ=E3   BTNC=N17(高有效)   PS2_CLK=F4   PS2_DATA=B2
@@ -24,11 +24,21 @@ module lab12_top (
     output wire [3:0]  vga_g,
     output wire [3:0]  vga_b,
     output wire        vga_hs,
-    output wire        vga_vs
+    output wire        vga_vs,
+    output wire        aud_pwm,
+    output wire        aud_sd
 );
 
     localparam INIT_FILE =
         "../sw/v4_image.hex";
+
+    // 板级时钟输入只能经过一个输入缓冲。clk100 同时供顶层逻辑、音频和
+    // Clock Wizard 使用，避免 CLK100MHZ 一路进 IBUF、一路直连触发器。
+    wire clk100;
+    IBUF u_clk100_ibuf (
+        .I(CLK100MHZ),
+        .O(clk100)
+    );
 
     //----------------------------------------------------------------------
     // BTNC 消抖：2 拍同步 + 稳定 2^20 拍（≈10.5 ms @100MHz）
@@ -37,7 +47,7 @@ module lab12_top (
     reg        btn_db   = 1'b0;
     reg [19:0] btn_cnt  = 20'd0;
 
-    always @(posedge CLK100MHZ) begin
+    always @(posedge clk100) begin
         btn_sync <= {btn_sync[0], rst};
         if (btn_sync[1] == btn_db) begin
             btn_cnt <= 20'd0;
@@ -56,7 +66,7 @@ module lab12_top (
     wire mmcm_locked;
 
     clk_wiz_25MHZ u_clk_wiz (
-        .clk_in1 (CLK100MHZ),
+        .clk_in1 (clk100),
         .reset   (1'b0),
         .clk_out1(clk25),
         .locked  (mmcm_locked)
@@ -78,6 +88,9 @@ module lab12_top (
     //----------------------------------------------------------------------
     // v4 核心
     //----------------------------------------------------------------------
+    wire [7:0] ps2_scan;
+    wire       ps2_scan_valid;
+
     lab11_core_v4 #(.INIT_FILE(INIT_FILE)) u_core (
         .clk25        (clk25),
         .rst          (core_rst),
@@ -89,7 +102,22 @@ module lab12_top (
         .vga_vs       (vga_vs),
         .vga_r        (vga_r),
         .vga_g        (vga_g),
-        .vga_b        (vga_b)
+        .vga_b        (vga_b),
+        .ps2_scan     (ps2_scan),
+        .ps2_scan_valid(ps2_scan_valid)
+    );
+
+    // 100 MHz 域产生 48 kHz 正弦样本和 390.625 kHz PWM；键盘扫描码
+    // 由核心的 25 MHz PS/2 接收器直接复用。
+    audio_piano u_audio (
+        .key_clk    (clk25),
+        .key_rst    (core_rst),
+        .scan_code  (ps2_scan),
+        .scan_valid (ps2_scan_valid),
+        .audio_clk  (clk100),
+        .audio_rst  (btn_db | ~mmcm_locked),
+        .aud_pwm    (aud_pwm),
+        .aud_sd     (aud_sd)
     );
 
 endmodule
