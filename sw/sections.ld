@@ -24,11 +24,19 @@ SECTIONS
         *(.sdata*)
     }
 
+    ASSERT(SIZEOF(.text) <= 0x00001F00, "shell text overlaps IRQ vector")
+
+    .irq_vector 0x00001F00 : {
+        KEEP(*(.irq_vector))
+    }
+
     .bss (NOLOAD) : {
         *(.bss*)
         *(.sbss*)
         *(COMMON)
     }
+
+    ASSERT(. <= 0x00002000, "shell data overlaps application area")
 
     /DISCARD/ : {
         *(.comment)

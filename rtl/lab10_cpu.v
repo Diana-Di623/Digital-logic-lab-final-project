@@ -200,10 +200,13 @@ module pl_brancher(
     assign pcbsrc = (Branch == 3'b010);
 endmodule
 
-module rv32ip(
+module rv32ip #(
+    parameter IRQ_VECTOR = 32'h0000_1F00
+) (
     input  wire        clock,
     input  wire        reset,
     input  wire        ce,
+    input  wire        irq,
     output wire [31:0] imemaddr,
     input  wire [31:0] imemdataout,
     output wire        imemclk,
@@ -220,6 +223,9 @@ module rv32ip(
     output wire [31:0] dbgdata
 );
     reg  [31:0] pc;
+    reg  [31:0] irq_mepc;
+    reg         irq_active;
+    reg         id_valid;
     wire [31:0] nextpc;
     wire [31:0] imem_instr;
 
@@ -298,6 +304,12 @@ module rv32ip(
 
     wire stall;   // 提前声明（regfile 实例在下面）
 
+    // 简化中断机制：固定向量 + 单级返回地址，不支持嵌套。
+    // mret 使用标准编码 0x30200073，但不实现其它特权 CSR 指令。
+    wire mret_id   = id_valid && (instr == 32'h3020_0073);
+    wire mret_take = ce && !stall && !pcsrc && irq_active && mret_id;
+    wire irq_take  = ce && !stall && !pcsrc && !mret_take && irq && !irq_active;
+
     assign ex_branch = ex_ctrl[9:7];
     assign ex_aluctr = ex_ctrl[6:3];
     assign ex_alubsrc = ex_ctrl[2:1];
@@ -362,24 +374,41 @@ module rv32ip(
     always @(posedge clock or posedge reset) begin
         if (reset) begin
             pc <= 32'b0;
+        end else if (irq_take) begin
+            pc <= IRQ_VECTOR;
         end else if (ce && !stall) begin
-            pc <= pcsrc ? branch_target : nextpc;
+            pc <= mret_take ? irq_mepc : (pcsrc ? branch_target : nextpc);
         end
     end
 
+    always @(posedge clock or posedge reset) begin
+        if (reset) begin
+            irq_mepc  <= 32'b0;
+            irq_active <= 1'b0;
+        end else if (irq_take) begin
+            // EX/MEM 中更老的指令继续完成；ID 指令被冲刷，返回后重新执行。
+            irq_mepc  <= id_valid ? id_pc : pc;
+            irq_active <= 1'b1;
+        end else if (mret_take) begin
+            irq_active <= 1'b0;
+        end
+    end
 
 
     always @(posedge clock or posedge reset) begin
         if (reset) begin
             id_pc    <= 32'b0;
             instr    <= 32'b0;
+            id_valid <= 1'b0;
         end else if (ce && !stall) begin
-            if (pcsrc) begin
+            if (pcsrc || irq_take || mret_take) begin
                 id_pc    <= 32'b0;
                 instr    <= 32'b0;
+                id_valid <= 1'b0;
             end else begin
                 id_pc    <= pc;
                 instr    <= imem_instr;
+                id_valid <= 1'b1;
             end
         end
     end
@@ -396,7 +425,7 @@ module rv32ip(
             ex_ctrl     <= 10'b0;
             ex_mem_ctrl <= 4'b0;
             ex_wb_ctrl  <= 2'b0;
-        end else if (ce && pcsrc) begin
+        end else if (ce && (pcsrc || irq_take || mret_take)) begin
             ex_pc       <= 32'b0;
             ex_imm      <= 32'b0;
             ex_rs1_data <= 32'b0;
@@ -415,9 +444,9 @@ module rv32ip(
             ex_rs1      <= id_rs1;
             ex_rs2      <= id_rs2;
             ex_rd       <= id_rd;
-            ex_ctrl     <= id_ex_ctrl;
-            ex_mem_ctrl <= id_mem_ctrl;
-            ex_wb_ctrl  <= id_wb_ctrl;
+            ex_ctrl     <= id_valid ? id_ex_ctrl  : 10'b0;
+            ex_mem_ctrl <= id_valid ? id_mem_ctrl : 4'b0;
+            ex_wb_ctrl  <= id_valid ? id_wb_ctrl  : 2'b0;
         end
     end
 

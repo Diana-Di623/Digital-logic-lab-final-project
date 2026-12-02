@@ -28,6 +28,11 @@
 #define KB_STAT  (*(volatile unsigned int *)0x00300004u)   /* 读状态 */
 #define TIMER      (*(volatile unsigned int *)0x00400000u)   /* 25MHz 自由计数器（171.8 秒回绕） */
 #define UPTIME_SEC (*(volatile unsigned int *)0x00400004u)   /* uptime 秒（硬件 1Hz，136 年回绕） */
+#define IRQ_PERIOD (*(volatile unsigned int *)0x00400008u)   /* 中断周期（25MHz 拍数） */
+#define IRQ_CTRL   (*(volatile unsigned int *)0x0040000Cu)   /* bit0 使能，bit1 周期 */
+#define IRQ_PENDING (*(volatile unsigned int *)0x00400010u)  /* 读挂起；写 1 清除 */
+
+extern volatile unsigned int irq_count;
 
 /* 颜色寄存器（v4_r20：0x002+0x0C，低 3 位，0..7） */
 #define DISP_COLOR   (*(volatile unsigned int *)0x0020000Cu)
@@ -380,6 +385,10 @@ static void handle(const char *line)
         pc(CR);
         ps("time          - uptime in seconds");
         pc(CR);
+        ps("irq on/off    - timer interrupt demo");
+        pc(CR);
+        ps("irq           - show interrupt count");
+        pc(CR);
         ps("fib <n>       - fib(n), 0 <= n <= 92");
         pc(CR);
         ps("load          - serial bootloader (type: help load)");
@@ -425,6 +434,30 @@ static void handle(const char *line)
         ps("Time: ");
         pdec(uptime_s());
         ps(" s");
+        pc(CR);
+        return;
+    }
+    if (streq(line, "irq on")) {
+        IRQ_CTRL = 0u;
+        IRQ_PENDING = 1u;
+        irq_count = 0u;
+        IRQ_PERIOD = 25000000u;
+        IRQ_CTRL = 3u;              /* enable + periodic，1 秒一次 */
+        ps("IRQ enabled: 1 Hz");
+        pc(CR);
+        return;
+    }
+    if (streq(line, "irq off")) {
+        IRQ_CTRL = 0u;
+        IRQ_PENDING = 1u;
+        ps("IRQ disabled");
+        pc(CR);
+        return;
+    }
+    if (streq(line, "irq")) {
+        ps("IRQ count: ");
+        pdec(irq_count);
+        ps((IRQ_CTRL & 1u) ? " (on)" : " (off)");
         pc(CR);
         return;
     }

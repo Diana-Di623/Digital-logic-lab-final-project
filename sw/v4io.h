@@ -12,6 +12,9 @@
 #define KB_STAT    (*(volatile unsigned int *)0x00300004u)   /* 键盘非空 */
 #define KB_DATA    (*(volatile unsigned int *)0x00300000u)   /* 弹键 */
 #define TIMER      (*(volatile unsigned int *)0x00400000u)   /* 25MHz 计数 */
+#define IRQ_PERIOD (*(volatile unsigned int *)0x00400008u)   /* 中断周期拍数 */
+#define IRQ_CTRL   (*(volatile unsigned int *)0x0040000Cu)   /* bit0 使能，bit1 周期 */
+#define IRQ_PENDING (*(volatile unsigned int *)0x00400010u)  /* 读挂起，写 1 清除 */
 #define UART_RX    (*(volatile unsigned int *)0x00500000u)   /* 收字符（读即出队） */
 #define UART_RXOK  (*(volatile unsigned int *)0x00500004u)   /* bit0 有数据 */
 #define UART_TX    (*(volatile unsigned int *)0x00500008u)   /* 发字符 */
