@@ -26,31 +26,50 @@ endmodule
 module pl_alu(
     input  wire [31:0] A,
     input  wire [31:0] B,
-    input  wire [3:0]  ALUctr,
+    input  wire [4:0]  ALUctr,       // 5 位：最高位 = RV32M
     output reg  [31:0] F,
     output wire        Zero,
     output wire        Less
 );
     wire signed [31:0] sa = A;
     wire signed [31:0] sb = B;
+
+    // 只保留 32x32 低 32 位乘法（1 个 DSP48）。
+    // 64 位积（mulh/mulhu/mulhsu 用）会占 3 个 DSP 且组合路径超标（WNS -3.085），
+    // 实测 gcc -march=rv32i_zmmul 生成的代码里一条 mulh 都没有，所以先不实现。
+
     always @(*) begin
         case (ALUctr)
-            4'b0000: F = A + B;
-            4'b0001: F = A << B[4:0];
-            4'b0010: F = (sa < sb) ? 32'd1 : 32'd0;
-            4'b0011: F = B;
-            4'b0100: F = A ^ B;
-            4'b0101: F = A >> B[4:0];
-            4'b0110: F = A | B;
-            4'b0111: F = A & B;
-            4'b1000: F = A - B;
-            4'b1010: F = (A < B) ? 32'd1 : 32'd0;
-            4'b1101: F = $signed(A) >>> B[4:0];
+            // ---------- 基础 RV32I ----------
+            5'b00000: F = A + B;
+            5'b00001: F = A << B[4:0];
+            5'b00010: F = (sa < sb) ? 32'd1 : 32'd0;
+            5'b00011: F = B;
+            5'b00100: F = A ^ B;
+            5'b00101: F = A >> B[4:0];
+            5'b00110: F = A | B;
+            5'b00111: F = A & B;
+            5'b01000: F = A - B;
+            5'b01010: F = (A < B) ? 32'd1 : 32'd0;
+            5'b01101: F = $signed(A) >>> B[4:0];
+            // ---------- RV32M ----------
+            // mul 走 CPU 顶层的 mul_q（DSP + 1 级流水），这里只是占位
+            5'b10000: F = 32'd0;
+            5'b10001: F = 32'd0;   // mulh   未实现（gcc 不生成）
+            5'b10010: F = 32'd0;   // mulhsu 未实现
+            5'b10011: F = 32'd0;   // mulhu  未实现
+            // ---- div/divu/rem/remu：暂不实现 ----
+            // 32 位组合除法器会带来 ~100 ns 关键路径（WNS -85 ns），
+            // 这里返回 0。需要时改成多周期恢复除法（32 拍 + stall）。
+            5'b10100: F = 32'd0;   // div
+            5'b10101: F = 32'd0;   // divu
+            5'b10110: F = 32'd0;   // rem
+            5'b10111: F = 32'd0;   // remu
             default: F = A + B;
         endcase
     end
     assign Zero = (A == B);
-    assign Less = (ALUctr == 4'b1010) ? (A < B) : (sa < sb);
+    assign Less = (ALUctr == 5'b01010) ? (A < B) : (sa < sb);
 endmodule
 
 module pl_decoder(
@@ -59,7 +78,7 @@ module pl_decoder(
     output wire [4:0]  rs2,
     output wire [4:0]  rd,
     output wire [2:0]  extop,
-    output wire [9:0]  ex_ctrl,
+    output wire [10:0] ex_ctrl,
     output wire [3:0]  mem_ctrl,
     output wire [1:0]  wb_ctrl
 );
@@ -69,7 +88,7 @@ module pl_decoder(
 
     reg [2:0] extop_r;
     reg [2:0] branch_r;
-    reg [3:0] aluctr_r;
+    reg [4:0] aluctr_r;
     reg [1:0] alubsrc_r;
     reg       aluasrc_r;
     reg [2:0] memop_r;
@@ -84,7 +103,7 @@ module pl_decoder(
     always @(*) begin
         extop_r    = 3'b000;
         branch_r   = 3'b000;
-        aluctr_r   = 4'b0000;
+        aluctr_r   = 5'b00000;
         alubsrc_r  = 2'b00;
         aluasrc_r  = 1'b0;
         memop_r    = 3'b000;
@@ -93,7 +112,7 @@ module pl_decoder(
         regwr_r    = 1'b0;
         case (opcode)
             7'b0110111: begin
-                extop_r = 3'b001; regwr_r = 1'b1; alubsrc_r = 2'b01; aluctr_r = 4'b0011;
+                extop_r = 3'b001; regwr_r = 1'b1; alubsrc_r = 2'b01; aluctr_r = 5'b00011;
             end
             7'b0010111: begin
                 extop_r = 3'b001; regwr_r = 1'b1; aluasrc_r = 1'b1; alubsrc_r = 2'b01;
@@ -108,7 +127,7 @@ module pl_decoder(
             end
             7'b1100011: begin
                 extop_r = 3'b011;
-                aluctr_r = (func3 == 3'b110 || func3 == 3'b111) ? 4'b1010 : 4'b0010;
+                aluctr_r = (func3 == 3'b110 || func3 == 3'b111) ? 5'b01010 : 5'b00010;
                 case (func3)
                     3'b000: branch_r = 3'b100;
                     3'b001: branch_r = 3'b101;
@@ -129,33 +148,47 @@ module pl_decoder(
             7'b0010011: begin
                 extop_r = 3'b000; regwr_r = 1'b1; alubsrc_r = 2'b01;
                 case (func3)
-                    3'b000: aluctr_r = 4'b0000;
-                    3'b010: aluctr_r = 4'b0010;
-                    3'b011: aluctr_r = 4'b1010;
-                    3'b100: aluctr_r = 4'b0100;
-                    3'b110: aluctr_r = 4'b0110;
-                    3'b111: aluctr_r = 4'b0111;
-                    3'b001: aluctr_r = 4'b0001;
-                    3'b101: aluctr_r = func7[5] ? 4'b1101 : 4'b0101;
-                    default: aluctr_r = 4'b0000;
+                    3'b000: aluctr_r = 5'b00000;
+                    3'b010: aluctr_r = 5'b00010;
+                    3'b011: aluctr_r = 5'b01010;
+                    3'b100: aluctr_r = 5'b00100;
+                    3'b110: aluctr_r = 5'b00110;
+                    3'b111: aluctr_r = 5'b00111;
+                    3'b001: aluctr_r = 5'b00001;
+                    3'b101: aluctr_r = func7[5] ? 5'b01101 : 5'b00101;
+                    default: aluctr_r = 5'b00000;
                 endcase
             end
             7'b0110011: begin
                 regwr_r = 1'b1; alubsrc_r = 2'b00;
-                case (func3)
-                    3'b000: aluctr_r = func7[5] ? 4'b1000 : 4'b0000;
-                    3'b001: aluctr_r = 4'b0001;
-                    3'b010: aluctr_r = 4'b0010;
-                    3'b011: aluctr_r = 4'b1010;
-                    3'b100: aluctr_r = 4'b0100;
-                    3'b101: aluctr_r = func7[5] ? 4'b1101 : 4'b0101;
-                    3'b110: aluctr_r = 4'b0110;
-                    3'b111: aluctr_r = 4'b0111;
-                    default: aluctr_r = 4'b0000;
-                endcase
+                if (func7 == 7'b0000001) begin
+                    case (func3)
+                        3'b000: aluctr_r = 5'b10000;   /* mul    */
+                        3'b001: aluctr_r = 5'b10001;   /* mulh   */
+                        3'b010: aluctr_r = 5'b10010;   /* mulhsu */
+                        3'b011: aluctr_r = 5'b10011;   /* mulhu  */
+                        3'b100: aluctr_r = 5'b10100;   /* div    */
+                        3'b101: aluctr_r = 5'b10101;   /* divu   */
+                        3'b110: aluctr_r = 5'b10110;   /* rem    */
+                        3'b111: aluctr_r = 5'b10111;   /* remu   */
+                        default: aluctr_r = 5'b00000;
+                    endcase
+                end else begin
+                    case (func3)
+                        3'b000: aluctr_r = func7[5] ? 5'b01000 : 5'b00000;
+                        3'b001: aluctr_r = 5'b00001;
+                        3'b010: aluctr_r = 5'b00010;
+                        3'b011: aluctr_r = 5'b01010;
+                        3'b100: aluctr_r = 5'b00100;
+                        3'b101: aluctr_r = func7[5] ? 5'b01101 : 5'b00101;
+                        3'b110: aluctr_r = 5'b00110;
+                        3'b111: aluctr_r = 5'b00111;
+                        default: aluctr_r = 5'b00000;
+                    endcase
+                end
             end
             default: begin
-                extop_r = 3'b000; branch_r = 3'b000; aluctr_r = 4'b0000;
+                extop_r = 3'b000; branch_r = 3'b000; aluctr_r = 5'b00000;
                 alubsrc_r = 2'b00; aluasrc_r = 1'b0; memop_r = 3'b000;
                 memwr_r = 1'b0; memtoreg_r = 1'b0; regwr_r = 1'b0;
             end
@@ -232,7 +265,7 @@ module rv32ip(
     wire [4:0]  id_rs2;
     wire [4:0]  id_rd;
     wire [2:0]  id_extop;
-    wire [9:0]  id_ex_ctrl;
+    wire [10:0] id_ex_ctrl;
     wire [3:0]  id_mem_ctrl;
     wire [1:0]  id_wb_ctrl;
 
@@ -243,7 +276,7 @@ module rv32ip(
     reg  [4:0]  ex_rs1;
     reg  [4:0]  ex_rs2;
     reg  [4:0]  ex_rd;
-    reg  [9:0]  ex_ctrl;
+    reg  [10:0] ex_ctrl;
     reg  [3:0]  ex_mem_ctrl;
     reg  [1:0]  ex_wb_ctrl;
 
@@ -262,7 +295,7 @@ module rv32ip(
     wire        wb_we;
 
     wire [2:0]  ex_branch;
-    wire [3:0]  ex_aluctr;
+    wire [4:0]  ex_aluctr;
     wire [1:0]  ex_alubsrc;
     wire        ex_aluasrc;
 
@@ -298,8 +331,8 @@ module rv32ip(
 
     wire stall;   // 提前声明（regfile 实例在下面）
 
-    assign ex_branch = ex_ctrl[9:7];
-    assign ex_aluctr = ex_ctrl[6:3];
+    assign ex_branch = ex_ctrl[10:8];
+    assign ex_aluctr = ex_ctrl[7:3];
     assign ex_alubsrc = ex_ctrl[2:1];
     assign ex_aluasrc = ex_ctrl[0];
 
@@ -322,6 +355,19 @@ module rv32ip(
                    (ex_alubsrc == 2'b01) ? ex_imm : 32'd4;
 
     assign branch_target = ex_imm + (pcbsrc ? ex_rs1_fwd : ex_pc);
+
+    //------------------------------------------------------------------
+    // 乘法器：DSP48 + 1 级输出寄存器
+    //   组合乘法（3 个 DSP 级联）的关键路径约 44 ns，超出 40 ns 周期（WNS -0.264）。
+    //   这里让 DSP 出寄存器，路径降到 ~15 ns；代价是结果晚 1 拍，
+    //   靠 mul 指令 stall 1 拍 + 取 mul_q 来对齐。
+    //------------------------------------------------------------------
+    wire        ex_is_mul = (ex_aluctr == 5'b10000);
+    reg  [31:0] mul_q;
+    always @(posedge clock or posedge reset) begin
+        if (reset) mul_q <= 32'b0;
+        else       mul_q <= alu_a * alu_b;
+    end
 
     pl_alu thealu(
         .A(alu_a), .B(alu_b), .ALUctr(ex_aluctr),
@@ -350,13 +396,22 @@ module rv32ip(
     );
 
     reg        stall_r;
+    reg        mul_r;      /* 乘法 stall 打一拍，保证只停一拍 */
 
     always @(posedge clock or posedge reset) begin
-        if (reset) stall_r <= 1'b0;
-        else if (ce) stall_r <= load_use;
+        if (reset) begin
+            stall_r <= 1'b0;
+            mul_r   <= 1'b0;
+        end else if (ce) begin
+            stall_r <= load_use;
+            mul_r   <= ex_is_mul;
+        end
     end
 
-    assign stall = load_use & ~stall_r;
+    /* mul 指令停 1 拍，等 mul_q 出来 */
+    wire mul_use = ex_is_mul & ~mul_r;
+
+    assign stall = (load_use & ~stall_r) | mul_use;
     assign mem_valid = ce && !stall;
 
     always @(posedge clock or posedge reset) begin
@@ -393,7 +448,7 @@ module rv32ip(
             ex_rs1      <= 5'b0;
             ex_rs2      <= 5'b0;
             ex_rd       <= 5'b0;
-            ex_ctrl     <= 10'b0;
+            ex_ctrl     <= 11'b0;
             ex_mem_ctrl <= 4'b0;
             ex_wb_ctrl  <= 2'b0;
         end else if (ce && pcsrc) begin
@@ -404,7 +459,7 @@ module rv32ip(
             ex_rs1      <= 5'b0;
             ex_rs2      <= 5'b0;
             ex_rd       <= 5'b0;
-            ex_ctrl     <= 10'b0;
+            ex_ctrl     <= 11'b0;
             ex_mem_ctrl <= 4'b0;
             ex_wb_ctrl  <= 2'b0;
         end else if (ce && !stall) begin
@@ -431,7 +486,7 @@ module rv32ip(
         // v4 修 bug：stall 时 MEM 级也必须冻结，否则同一条 load/store 会在 MEM
         // 执行两次（MMIO 读两次 / FIFO pop 两次 / 写字符入队两次）
         end else if (ce && !stall) begin
-            mem_alu_result <= alu_f;
+            mem_alu_result <= ex_is_mul ? mul_q : alu_f;   /* mul 取流水结果 */
             mem_store_data <= ex_rs2_fwd;
             mem_rd         <= ex_rd;
             mem_ctrl       <= ex_mem_ctrl;

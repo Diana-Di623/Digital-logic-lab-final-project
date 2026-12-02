@@ -166,30 +166,52 @@ def main():
             ent = payload[0][0]
             nm = args.register.encode("ascii", "ignore")[:11].ljust(12, b"\x00")
             print("注册应用 %r -> %#x (%d 字节)" % (args.register, ent, len(payload)))
-            send(PROTO_REG if False else 0x10)
-            for b in nm:
-                send(b)
-            for k in range(4):
-                send((ent >> (8 * k)) & 0xFF)
-            for k in range(4):
-                send((len(payload) >> (8 * k)) & 0xFF)
-            if not args.no_wait:
-                r = recv()
-                print("注册应答:", chr(r) if r else "无")
+            # 一次性写完整个注册包（逐字节写会丢，USB 小包太多）
+            pkt = bytearray()
+            pkt.append(0x10)
+            pkt.extend(nm)
+            pkt.extend(ent.to_bytes(4, "little"))
+            pkt.extend(len(payload).to_bytes(4, "little"))
+            ser.write(bytes(pkt))
+            ser.flush()
+            time.sleep(0.02)
+            # 注册应答必须检查（--no-wait 也要），否则不知道板子收没收到
+            r = recv()
+            if (not r) or (chr(r) != "R"):
+                print("\n!!! 注册失败：板子没有回 R（实际收到: %r）" % r)
+                print("    可能原因：")
+                print("      - 板子不在 load 模式（先敲 load，看到 LOAD ready）")
+                print("      - uart_fifo 有残渣（按板子复位键清掉再 load）")
+                print("      - 串口被别的程序占用")
+                return 1
+            print("注册应答: R  (板子已确认收到)")
 
         # ---- 下载 ----
         t0 = time.time()
         ok = 0
+        # 每 256 字节组装成一个 USB 包一次发出（逐字节写会丢字节）
+        BATCH = 64          # 64 数据字节 = 384 协议字节，必须 < uart_fifo 的 512 深
+        pkts = bytearray()
+        sent = 0
         for i, (addr, data) in enumerate(payload):
-            send(PROTO_WRITE)
-            for k in range(4):
-                send((addr >> (8 * k)) & 0xFF)
-            send(data)
+            pkts.append(PROTO_WRITE)
+            pkts.extend(addr.to_bytes(4, "little"))
+            pkts.append(data)
+            if len(pkts) >= BATCH * 6:
+                ser.write(bytes(pkts))
+                ser.flush()
+                sent = i + 1
+                pkts.clear()
+                if args.no_wait:
+                    if sent % 64 == 0 or sent == len(payload):
+                        sys.stdout.write("\r  发送 %d/%d" % (sent, len(payload)))
+                        sys.stdout.flush()
+                time.sleep(0.004)   # 让板子的 512 深 FIFO 有时间消费
+                if args.no_wait:
+                    ok = sent
+                continue
             if args.no_wait:
-                ok += 1
-                if (i + 1) % 256 == 0 or (i + 1) == len(payload):
-                    sys.stdout.write("\r  发送 %d/%d" % (i + 1, len(payload)))
-                    sys.stdout.flush()
+                ok = i + 1
                 continue
             r = recv()
             if r == ord('.'):
@@ -208,6 +230,15 @@ def main():
                 sys.stdout.write("\r  下载 %d/%d (%.0f%%)" % (i + 1, len(payload),
                                                             100.0 * (i + 1) / len(payload)))
                 sys.stdout.flush()
+        # 发最后一批（不足 256 字节的尾巴）
+        if pkts:
+            ser.write(bytes(pkts))
+            ser.flush()
+            time.sleep(0.02)
+            ok = len(payload)
+            sys.stdout.write("\r  发送 %d/%d" % (ok, len(payload)))
+            sys.stdout.flush()
+
         dt = time.time() - t0
         print("\n完成: %d/%d 字节, 用时 %.2f 秒" % (ok, len(payload), dt))
 

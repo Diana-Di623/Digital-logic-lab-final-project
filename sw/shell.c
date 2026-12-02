@@ -349,10 +349,76 @@ static int run_app(const char *name)
     return 0;
 }
 
+/* ---------- 图形层（turtle） ---------- */
+#define GFX_ADDR   (*(volatile unsigned int *)0x00900000u)  /* 像素地址 y*320+x */
+#define GFX_COLOR  (*(volatile unsigned int *)0x00900004u)  /* RGB444 */
+#define GFX_DATA   (*(volatile unsigned int *)0x00900008u)  /* 写 1 = 落一个像素 */
+#define GFX_EN     (*(volatile unsigned int *)0x00900010u)  /* 1 = 图形层可见 */
+#define GFX_OR     (*(volatile unsigned int *)0x00900014u)  /* 1 = OR 合成（文本可见）*/
+
+static void gfx_px(int x, int y, unsigned int c)
+{
+    if (x < 0 || x >= 320 || y < 0 || y >= 240) {
+        return;
+    }
+    GFX_ADDR  = (unsigned int)(y * 320 + x);
+    GFX_COLOR = c;
+    GFX_DATA  = 1u;
+}
+
+/* Bresenham */
+static void gfx_line(int x0, int y0, int x1, int y1, unsigned int c)
+{
+    int dx, dy, sx, sy, err;
+    dx = (x1 > x0) ? (x1 - x0) : (x0 - x1);
+    dy = (y1 > y0) ? (y1 - y0) : (y0 - y1);
+    sx = (x0 < x1) ? 1 : -1;
+    sy = (y0 < y1) ? 1 : -1;
+    err = ((dx > dy) ? dx : -dy) / 2;
+    for (;;) {
+        gfx_px(x0, y0, c);
+        if (x0 == x1 && y0 == y1) {
+            break;
+        }
+        {
+            int e2 = err;
+            if (e2 > -dx) { err -= dy; x0 += sx; }
+            if (e2 < dy)  { err += dx; y0 += sy; }
+        }
+    }
+}
+
+/* sin 表：0..90 度，放大 1000 倍 */
 static void handle(const char *line)
 {
     if (line[0] == 0) {
         return;                      /* 空行：硬件已经换行并补了 '>'，无需输出 */
+    }
+    if (streq(line, "gfx on")) {
+        GFX_OR = 0u;
+        GFX_EN = 1u;
+        ps("graphics layer ON (text hidden)");
+        pc(CR);
+        return;
+    }
+    if (streq(line, "gfx off")) {
+        GFX_EN = 0u;
+        ps("graphics layer OFF (text visible)");
+        pc(CR);
+        return;
+    }
+    if (streq(line, "gfx clr")) {
+        unsigned int a = 0u;
+        unsigned int k;
+        for (k = 0u; k < 76800u; k = k + 1u) {
+            GFX_ADDR  = a;
+            GFX_COLOR = 0u;
+            GFX_DATA  = 1u;
+            a = a + 1u;
+        }
+        ps("framebuffer cleared");
+        pc(CR);
+        return;
     }
     if (streq(line, "load")) {
         cmd_load();
@@ -383,6 +449,16 @@ static void handle(const char *line)
         ps("fib <n>       - fib(n), 0 <= n <= 92");
         pc(CR);
         ps("load          - serial bootloader (type: help load)");
+        pc(CR);
+        ps("gfx on|off    - enable/disable graphics layer");
+        pc(CR);
+        ps("gfx clr       - clear the 320x240x12 framebuffer");
+        pc(CR);
+        ps("-- lab12 hardware --");
+        pc(CR);
+        ps("  320x240x12 framebuffer (MMIO 0x009)");
+        pc(CR);
+        ps("  RV32M: mul=hardware(DSP48), div/rem=software(libgcc)");
         pc(CR);
         {
             int i, any = 0;

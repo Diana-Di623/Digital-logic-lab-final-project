@@ -252,3 +252,7 @@ set_property -dict { PACKAGE_PIN D4 IOSTANDARD LVCMOS33 } [get_ports { uart_rxd_
 
 # ---- 数码管 / LED（v4 核引出 led/an/seg 时按需取消注释）--------------------
 # set_property -dict { PACKAGE_PIN H5 IOSTANDARD LVCMOS33 } [get_ports { led[0] }]
+
+# ---- 音频电子琴（Nexys A7 J8 3.5mm 音频孔）：端口名小写，大写那两行保持注释 ----
+set_property -dict { PACKAGE_PIN A11 IOSTANDARD LVCMOS33 } [get_ports { aud_pwm }]; # Sch=aud_pwm
+set_property -dict { PACKAGE_PIN D12 IOSTANDARD LVCMOS33 } [get_ports { aud_sd }];  # Sch=aud_sd

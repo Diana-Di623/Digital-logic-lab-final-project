@@ -24,11 +24,23 @@ module lab12_top (
     output wire [3:0]  vga_g,
     output wire [3:0]  vga_b,
     output wire        vga_hs,
-    output wire        vga_vs
+    output wire        vga_vs,
+    output wire        aud_pwm,      // 音频 PWM（A11）
+    output wire        aud_sd        // 音频 shutdown（D12）
 );
 
     localparam INIT_FILE =
         "../sw/v4_image.hex";
+
+    //----------------------------------------------------------------------
+    // 板级 100 MHz 时钟输入：只能经过一个 IBUF，
+    // 顶层逻辑（消抖）、Clock Wizard 和音频 PWM 共用这一路，避免重复驱动。
+    //----------------------------------------------------------------------
+    wire clk100;
+    IBUF u_clk100_ibuf (
+        .I (CLK100MHZ),
+        .O (clk100)
+    );
 
     //----------------------------------------------------------------------
     // BTNC 消抖：2 拍同步 + 稳定 2^20 拍（≈10.5 ms @100MHz）
@@ -37,7 +49,7 @@ module lab12_top (
     reg        btn_db   = 1'b0;
     reg [19:0] btn_cnt  = 20'd0;
 
-    always @(posedge CLK100MHZ) begin
+    always @(posedge clk100) begin
         btn_sync <= {btn_sync[0], rst};
         if (btn_sync[1] == btn_db) begin
             btn_cnt <= 20'd0;
@@ -56,7 +68,7 @@ module lab12_top (
     wire mmcm_locked;
 
     clk_wiz_25MHZ u_clk_wiz (
-        .clk_in1 (CLK100MHZ),
+        .clk_in1 (clk100),
         .reset   (1'b0),
         .clk_out1(clk25),
         .locked  (mmcm_locked)
@@ -78,6 +90,9 @@ module lab12_top (
     //----------------------------------------------------------------------
     // v4 核心
     //----------------------------------------------------------------------
+    wire [7:0] ps2_scan;
+    wire       ps2_scan_valid;
+
     lab11_core_v4 #(.INIT_FILE(INIT_FILE)) u_core (
         .clk25        (clk25),
         .rst          (core_rst),
@@ -89,7 +104,25 @@ module lab12_top (
         .vga_vs       (vga_vs),
         .vga_r        (vga_r),
         .vga_g        (vga_g),
-        .vga_b        (vga_b)
+        .vga_b        (vga_b),
+        .ps2_scan       (ps2_scan),
+        .ps2_scan_valid (ps2_scan_valid)
+    );
+
+    //----------------------------------------------------------------------
+    // 音频电子琴（PS/2 单音 + 8 位 PWM）
+    //   - key_clk  = 25 MHz（复用核里的 PS/2 接收结果，不重复采样总线）
+    //   - audio_clk= 100 MHz（48 kHz 正弦采样，390.625 kHz PWM）
+    //----------------------------------------------------------------------
+    audio_piano u_audio (
+        .key_clk     (clk25),
+        .key_rst     (core_rst),
+        .scan_code   (ps2_scan),
+        .scan_valid  (ps2_scan_valid),
+        .audio_clk   (clk100),
+        .audio_rst   (btn_db | ~mmcm_locked),
+        .aud_pwm     (aud_pwm),
+        .aud_sd      (aud_sd)
     );
 
 endmodule

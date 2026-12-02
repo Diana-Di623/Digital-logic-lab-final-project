@@ -26,7 +26,9 @@ module lab11_core_v4 #(
     output wire vga_vs,
     output wire [3:0] vga_r,
     output wire [3:0] vga_g,
-    output wire [3:0] vga_b
+    output wire [3:0] vga_b,
+    output wire [7:0] ps2_scan,        // 给板级音频电子琴复用 PS/2 扫描码
+    output wire       ps2_scan_valid
 );
 
 
@@ -35,6 +37,10 @@ module lab11_core_v4 #(
     //------------------------------------------------------------------
     wire [7:0] scan;
     wire scan_valid, is_break, is_ext;
+    // 给板级音频电子琴复用同一份 PS/2 接收结果，避免重复采样 PS/2 总线
+    assign ps2_scan       = scan;
+    assign ps2_scan_valid = scan_valid;
+
     ps2_rx u_ps2 (
         .clk(clk25), .rst(rst), .ps2_clk(ps2_clk), .ps2_data(ps2_data),
         .code(scan), .valid(scan_valid), .is_break(is_break), .is_ext(is_ext)
@@ -131,6 +137,10 @@ module lab11_core_v4 #(
     end
 
     wire [11:0] pix;
+    // 图形层（framebuffer 在下面实例化，这里先声明给 display 用）
+    wire [11:0] gfx_pix;
+    wire        gfx_en;
+    wire        gfx_or;
     display u_disp (
         .clk(clk25), .rst(rst),
         .h_addr(h_addr), .v_addr(v_addr), .vga_valid(vga_valid),
@@ -142,6 +152,7 @@ module lab11_core_v4 #(
         .cursor_row(cursor_row), .cursor_col(cursor_col),
         .blink(blink_1hz),
         .ddata(ddata_disp), .daddr(daddr_disp),
+        .gfx_pix(gfx_pix), .gfx_en(gfx_en), .gfx_or(gfx_or),
         .pix(pix), .hsync(vga_hs), .vsync(vga_vs)
     );
 
@@ -323,6 +334,49 @@ module lab11_core_v4 #(
 
     assign seg = daddr[31:20];
     assign off = daddr[11:0];
+
+    //------------------------------------------------------------------
+    // 图形层：320x240x12 帧缓冲 + MMIO 0x009
+    //   0x009+0x00 W: 像素地址（y*320+x，17 位）
+    //   0x009+0x04 W: 颜色 RGB444
+    //   0x009+0x08 W(1): 写像素
+    //   0x009+0x10 W: 图形层使能（0 = 纯文本）
+    //------------------------------------------------------------------
+    wire        is_gfx = (seg == 12'h009);
+    wire [8:0]  gfx_gx = h_addr[9:1];
+    wire [7:0]  gfx_gy = v_addr[8:1];
+    wire [16:0] gfx_raddr = ({9'd0, gfx_gy} << 8) + ({9'd0, gfx_gy} << 6) + {8'd0, gfx_gx};
+
+    reg [16:0] gfx_addr;
+    reg [11:0] gfx_color;
+    reg        gfx_en_r;
+    reg        gfx_or_r;
+    wire       gfx_we = is_gfx && dwe_p && !stall_cpu && (off == 12'h008) && din[0];
+
+    always @(posedge clk25) begin
+        if (rst) begin
+            gfx_addr  <= 17'd0;
+            gfx_color <= 12'h000;
+            gfx_en_r  <= 1'b0;
+            gfx_or_r  <= 1'b0;
+        end else if (is_gfx && dwe_p && !stall_cpu) begin
+            case (off)
+                12'h000: gfx_addr  <= din[16:0];
+                12'h004: gfx_color <= din[11:0];
+                12'h010: gfx_en_r  <= din[0];
+                12'h014: gfx_or_r  <= din[0];
+                default: ;
+            endcase
+        end
+    end
+    assign gfx_en = gfx_en_r;
+    assign gfx_or = gfx_or_r;
+
+    framebuffer #(.W(320), .H(240)) u_fb (
+        .clk(clk25), .we(gfx_we),
+        .waddr(gfx_addr), .wdata(gfx_color),
+        .raddr(gfx_raddr), .rdata(gfx_pix)
+    );
     wire is_ram  = (seg == 12'h000) || (seg == 12'h001);
     wire is_disp = (seg == 12'h002);
     wire is_kb   = (seg == 12'h003);

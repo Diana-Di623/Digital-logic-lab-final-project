@@ -229,9 +229,10 @@ module ps2_decode (
                             key_valid <= 1'b1;
                         end
                         default: begin
-                            // Ctrl 按下时：忽略普通字符；typematic 重复（同码无断码）也忽略
-                            if ((base != 8'hFF) && !ctrl_state &&
-                                !((code == last_make) && key_down)) begin
+                            // Ctrl 按下时：忽略普通字符
+                            // 注意：不再做 typematic 去重 —— 长按要能产生重复字符。
+                            // break 码由上面的 break_next 分支处理，不会造成双份。
+                            if ((base != 8'hFF) && !ctrl_state) begin
                                 ascii <= alpha
                                        ? ((shift_state ^ caps_state) ? (base - 8'h20) : base)
                                        : (shift_state ? sh : base);

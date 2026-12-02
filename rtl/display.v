@@ -41,6 +41,9 @@ module display #(
     input  wire         blink,
     // 文本流读口
     input  wire [8:0]   ddata,   // [8]=权限位, [7:0]=字符
+    input  wire [11:0]  gfx_pix, // framebuffer 输出（级 1 出）
+    input  wire         gfx_en,  // 图形层使能（0 = 纯文本）
+    input  wire         gfx_or,  // 1 = OR 合成（文本可见），0 = 图形覆盖文本
     input  wire [1079:0] line_color_flat, // 90 x 12 行颜色 RGB
     output reg  [12:0]  daddr,   // 13 位：6300 字符
     // 像素输出
@@ -195,10 +198,19 @@ module display #(
         end
     end
 
-    // 合成层预留：字符层 pix_txt + 图形层 pix_gfx（当前图形层恒 0）
+    //------------------------------------------------------------------
+    // 图形层：framebuffer 在级 1 出数据，漂到级 4 和 pix_r 对齐
+    //------------------------------------------------------------------
+    reg [11:0] gfx_q2, gfx_q3, gfx_q4;
+    always @(posedge clk) begin
+        gfx_q2 <= gfx_pix;
+        gfx_q3 <= gfx_q2;
+        gfx_q4 <= gfx_q3;
+    end
+
+    // 合成：gfx_or=1 时 OR（文本可见），=0 时图形覆盖文本
     wire [11:0] pix_txt = pix_r;
-    wire [11:0] pix_gfx = 12'h000;
-    assign pix = pix_txt | pix_gfx;
+    assign pix = gfx_en ? (gfx_or ? (gfx_q4 | pix_txt) : gfx_q4) : pix_txt;
     assign hsync = hs4;   // 与 pix_r 同级（都是级4）
     assign vsync = vs4;
 

@@ -8,9 +8,9 @@ import os
 import subprocess
 import sys
 
-ROOT = r"C:\Users\HUAWEI1\lab\lab00"
+SW = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(SW))          # lab00/
 BIN = os.path.join(ROOT, r"tools\riscv\toolchain\xpack-riscv-none-elf-gcc-15.2.0-1\bin")
-SW = os.path.join(ROOT, r"lab11\sw")
 
 
 def run(cmd, cwd=SW):
@@ -63,7 +63,7 @@ def main():
         open(os.path.join(SW, ld_used), "w", encoding="utf-8", newline="\n").write(txt)
         print("链接基址 = %#x（%s）" % (int(base, 0), ld_used))
 
-    run([gcc, "-march=rv32i", "-mabi=ilp32", "-Os", "-ffreestanding", "-fno-builtin",
+    run([gcc, "-march=rv32i_zmmul", "-mabi=ilp32", "-Os", "-ffreestanding", "-fno-builtin",
          "-nostdlib", "-nostartfiles", "-Wl,--build-id=none",
          "-T", ld_used, "-o", elf] + srcs + ["-lgcc"])
 
