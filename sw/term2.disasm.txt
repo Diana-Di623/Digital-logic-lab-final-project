@@ -1,0 +1,192 @@
+
+term2.elf:     file format elf32-littleriscv
+
+
+Disassembly of section .app:
+
+00002000 <_start>:
+    2000:	0240006f          	j	2024 <main>
+
+00002004 <u>:
+    2004:	00500737          	lui	a4,0x500
+    2008:	00c70713          	addi	a4,a4,12 # 50000c <__modsi3+0x4fddc0>
+    200c:	00072783          	lw	a5,0(a4)
+    2010:	0017f793          	andi	a5,a5,1
+    2014:	fe079ce3          	bnez	a5,200c <u+0x8>
+    2018:	005007b7          	lui	a5,0x500
+    201c:	00a7a423          	sw	a0,8(a5) # 500008 <__modsi3+0x4fddbc>
+    2020:	00008067          	ret
+
+00002024 <main>:
+    2024:	fc010113          	addi	sp,sp,-64
+    2028:	02112e23          	sw	ra,60(sp)
+    202c:	02812c23          	sw	s0,56(sp)
+    2030:	02912a23          	sw	s1,52(sp)
+    2034:	03212823          	sw	s2,48(sp)
+    2038:	03312623          	sw	s3,44(sp)
+    203c:	03412423          	sw	s4,40(sp)
+    2040:	03512223          	sw	s5,36(sp)
+    2044:	03612023          	sw	s6,32(sp)
+    2048:	01712e23          	sw	s7,28(sp)
+    204c:	002007b7          	lui	a5,0x200
+    2050:	0007a823          	sw	zero,16(a5) # 200010 <__modsi3+0x1fddc4>
+    2054:	00100713          	li	a4,1
+    2058:	003007b7          	lui	a5,0x300
+    205c:	00e7ae23          	sw	a4,28(a5) # 30001c <__modsi3+0x2fddd0>
+    2060:	00012623          	sw	zero,12(sp)
+    2064:	7cf00713          	li	a4,1999
+    2068:	00c12783          	lw	a5,12(sp)
+    206c:	14f77663          	bgeu	a4,a5,21b8 <main+0x194>
+    2070:	002007b7          	lui	a5,0x200
+    2074:	00100713          	li	a4,1
+    2078:	00e7a423          	sw	a4,8(a5) # 200008 <__modsi3+0x1fddbc>
+    207c:	000027b7          	lui	a5,0x2
+    2080:	00002737          	lui	a4,0x2
+    2084:	27c78793          	addi	a5,a5,636 # 227c <__modsi3+0x30>
+    2088:	002006b7          	lui	a3,0x200
+    208c:	29c70713          	addi	a4,a4,668 # 229c <__modsi3+0x50>
+    2090:	0007c603          	lbu	a2,0(a5)
+    2094:	00178793          	addi	a5,a5,1
+    2098:	00c6a023          	sw	a2,0(a3) # 200000 <__modsi3+0x1fddb4>
+    209c:	fee79ae3          	bne	a5,a4,2090 <main+0x6c>
+    20a0:	00d00513          	li	a0,13
+    20a4:	f61ff0ef          	jal	2004 <u>
+    20a8:	05300513          	li	a0,83
+    20ac:	f59ff0ef          	jal	2004 <u>
+    20b0:	05400513          	li	a0,84
+    20b4:	f51ff0ef          	jal	2004 <u>
+    20b8:	04100513          	li	a0,65
+    20bc:	f49ff0ef          	jal	2004 <u>
+    20c0:	05200513          	li	a0,82
+    20c4:	f41ff0ef          	jal	2004 <u>
+    20c8:	05400513          	li	a0,84
+    20cc:	f39ff0ef          	jal	2004 <u>
+    20d0:	00d00513          	li	a0,13
+    20d4:	00500ab7          	lui	s5,0x500
+    20d8:	00300b37          	lui	s6,0x300
+    20dc:	f29ff0ef          	jal	2004 <u>
+    20e0:	00000913          	li	s2,0
+    20e4:	004a8993          	addi	s3,s5,4 # 500004 <__modsi3+0x4fddb8>
+    20e8:	004b0a13          	addi	s4,s6,4 # 300004 <__modsi3+0x2fddb8>
+    20ec:	00200bb7          	lui	s7,0x200
+    20f0:	0009a783          	lw	a5,0(s3)
+    20f4:	0017f793          	andi	a5,a5,1
+    20f8:	00078a63          	beqz	a5,210c <main+0xe8>
+    20fc:	000aa783          	lw	a5,0(s5)
+    2100:	0ff7f793          	zext.b	a5,a5
+    2104:	00078463          	beqz	a5,210c <main+0xe8>
+    2108:	00fba023          	sw	a5,0(s7) # 200000 <__modsi3+0x1fddb4>
+    210c:	000a2783          	lw	a5,0(s4)
+    2110:	0017f793          	andi	a5,a5,1
+    2114:	fc078ee3          	beqz	a5,20f0 <main+0xcc>
+    2118:	00d00513          	li	a0,13
+    211c:	000b2403          	lw	s0,0(s6)
+    2120:	00190913          	addi	s2,s2,1
+    2124:	ee1ff0ef          	jal	2004 <u>
+    2128:	06400593          	li	a1,100
+    212c:	00090513          	mv	a0,s2
+    2130:	0a0000ef          	jal	21d0 <__hidden___udivsi3>
+    2134:	00a00593          	li	a1,10
+    2138:	0e0000ef          	jal	2218 <__umodsi3>
+    213c:	03050513          	addi	a0,a0,48
+    2140:	ec5ff0ef          	jal	2004 <u>
+    2144:	00a00593          	li	a1,10
+    2148:	00090513          	mv	a0,s2
+    214c:	084000ef          	jal	21d0 <__hidden___udivsi3>
+    2150:	00a00593          	li	a1,10
+    2154:	0c4000ef          	jal	2218 <__umodsi3>
+    2158:	03050513          	addi	a0,a0,48
+    215c:	ea9ff0ef          	jal	2004 <u>
+    2160:	00a00593          	li	a1,10
+    2164:	00090513          	mv	a0,s2
+    2168:	0b0000ef          	jal	2218 <__umodsi3>
+    216c:	03050513          	addi	a0,a0,48
+    2170:	e95ff0ef          	jal	2004 <u>
+    2174:	03a00513          	li	a0,58
+    2178:	e8dff0ef          	jal	2004 <u>
+    217c:	00445793          	srli	a5,s0,0x4
+    2180:	00f47493          	andi	s1,s0,15
+    2184:	00f7f793          	andi	a5,a5,15
+    2188:	00900413          	li	s0,9
+    218c:	05778513          	addi	a0,a5,87
+    2190:	00f46463          	bltu	s0,a5,2198 <main+0x174>
+    2194:	03078513          	addi	a0,a5,48
+    2198:	e6dff0ef          	jal	2004 <u>
+    219c:	03048513          	addi	a0,s1,48
+    21a0:	00947463          	bgeu	s0,s1,21a8 <main+0x184>
+    21a4:	05748513          	addi	a0,s1,87
+    21a8:	e5dff0ef          	jal	2004 <u>
+    21ac:	00d00513          	li	a0,13
+    21b0:	e55ff0ef          	jal	2004 <u>
+    21b4:	f3dff06f          	j	20f0 <main+0xcc>
+    21b8:	00c12783          	lw	a5,12(sp)
+    21bc:	00178793          	addi	a5,a5,1
+    21c0:	00f12623          	sw	a5,12(sp)
+    21c4:	ea5ff06f          	j	2068 <main+0x44>
+
+000021c8 <__divsi3>:
+    21c8:	06054063          	bltz	a0,2228 <__umodsi3+0x10>
+    21cc:	0605c663          	bltz	a1,2238 <__umodsi3+0x20>
+
+000021d0 <__hidden___udivsi3>:
+    21d0:	00058613          	mv	a2,a1
+    21d4:	00050593          	mv	a1,a0
+    21d8:	fff00513          	li	a0,-1
+    21dc:	02060c63          	beqz	a2,2214 <__hidden___udivsi3+0x44>
+    21e0:	00100693          	li	a3,1
+    21e4:	00b67a63          	bgeu	a2,a1,21f8 <__hidden___udivsi3+0x28>
+    21e8:	00c05863          	blez	a2,21f8 <__hidden___udivsi3+0x28>
+    21ec:	00161613          	slli	a2,a2,0x1
+    21f0:	00169693          	slli	a3,a3,0x1
+    21f4:	feb66ae3          	bltu	a2,a1,21e8 <__hidden___udivsi3+0x18>
+    21f8:	00000513          	li	a0,0
+    21fc:	00c5e663          	bltu	a1,a2,2208 <__hidden___udivsi3+0x38>
+    2200:	40c585b3          	sub	a1,a1,a2
+    2204:	00d56533          	or	a0,a0,a3
+    2208:	0016d693          	srli	a3,a3,0x1
+    220c:	00165613          	srli	a2,a2,0x1
+    2210:	fe0696e3          	bnez	a3,21fc <__hidden___udivsi3+0x2c>
+    2214:	00008067          	ret
+
+00002218 <__umodsi3>:
+    2218:	00008293          	mv	t0,ra
+    221c:	fb5ff0ef          	jal	21d0 <__hidden___udivsi3>
+    2220:	00058513          	mv	a0,a1
+    2224:	00028067          	jr	t0
+    2228:	40a00533          	neg	a0,a0
+    222c:	00b04863          	bgtz	a1,223c <__umodsi3+0x24>
+    2230:	40b005b3          	neg	a1,a1
+    2234:	f9dff06f          	j	21d0 <__hidden___udivsi3>
+    2238:	40b005b3          	neg	a1,a1
+    223c:	00008293          	mv	t0,ra
+    2240:	f91ff0ef          	jal	21d0 <__hidden___udivsi3>
+    2244:	40a00533          	neg	a0,a0
+    2248:	00028067          	jr	t0
+
+0000224c <__modsi3>:
+    224c:	00008293          	mv	t0,ra
+    2250:	0005ca63          	bltz	a1,2264 <__modsi3+0x18>
+    2254:	00054c63          	bltz	a0,226c <__modsi3+0x20>
+    2258:	f79ff0ef          	jal	21d0 <__hidden___udivsi3>
+    225c:	00058513          	mv	a0,a1
+    2260:	00028067          	jr	t0
+    2264:	40b005b3          	neg	a1,a1
+    2268:	fe0558e3          	bgez	a0,2258 <__modsi3+0xc>
+    226c:	40a00533          	neg	a0,a0
+    2270:	f61ff0ef          	jal	21d0 <__hidden___udivsi3>
+    2274:	40b00533          	neg	a0,a1
+    2278:	00028067          	jr	t0
+    227c:	7265745b          	.insn	4, 0x7265745b
+    2280:	326d                	.insn	2, 0x326d
+    2282:	205d                	.insn	2, 0x205d
+    2284:	6165                	.insn	2, 0x6165
+    2286:	6b206863          	bltu	zero,s2,2936 <__modsi3+0x6ea>
+    228a:	7965                	.insn	2, 0x7965
+    228c:	2d20                	.insn	2, 0x2d20
+    228e:	203e                	.insn	2, 0x203e
+    2290:	3c205243          	.insn	4, 0x3c205243
+    2294:	6568                	.insn	2, 0x6568
+    2296:	3e78                	.insn	2, 0x3e78
+    2298:	4320                	.insn	2, 0x4320
+    229a:	0d52                	.insn	2, 0x0d52
+	...

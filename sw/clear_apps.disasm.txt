@@ -1,0 +1,106 @@
+
+clear_apps.elf:     file format elf32-littleriscv
+
+
+Disassembly of section .app:
+
+00002000 <_start>:
+    2000:	04c0006f          	j	204c <main>
+
+00002004 <pc>:
+    2004:	002007b7          	lui	a5,0x200
+    2008:	00a7a023          	sw	a0,0(a5) # 200000 <main+0x1fdfb4>
+    200c:	005007b7          	lui	a5,0x500
+    2010:	00c7a783          	lw	a5,12(a5) # 50000c <main+0x4fdfc0>
+    2014:	0017f793          	andi	a5,a5,1
+    2018:	00079663          	bnez	a5,2024 <pc+0x20>
+    201c:	005007b7          	lui	a5,0x500
+    2020:	00a7a423          	sw	a0,8(a5) # 500008 <main+0x4fdfbc>
+    2024:	00d00793          	li	a5,13
+    2028:	02f51063          	bne	a0,a5,2048 <pc+0x44>
+    202c:	005007b7          	lui	a5,0x500
+    2030:	00c7a783          	lw	a5,12(a5) # 50000c <main+0x4fdfc0>
+    2034:	0017f793          	andi	a5,a5,1
+    2038:	00079863          	bnez	a5,2048 <pc+0x44>
+    203c:	005007b7          	lui	a5,0x500
+    2040:	00a00713          	li	a4,10
+    2044:	00e7a423          	sw	a4,8(a5) # 500008 <main+0x4fdfbc>
+    2048:	00008067          	ret
+
+0000204c <main>:
+    204c:	ff010113          	addi	sp,sp,-16
+    2050:	000017b7          	lui	a5,0x1
+    2054:	00812423          	sw	s0,8(sp)
+    2058:	00912223          	sw	s1,4(sp)
+    205c:	00112623          	sw	ra,12(sp)
+    2060:	00200737          	lui	a4,0x200
+    2064:	ff078793          	addi	a5,a5,-16 # ff0 <_start-0x1010>
+    2068:	00002437          	lui	s0,0x2
+    206c:	000024b7          	lui	s1,0x2
+    2070:	00f72623          	sw	a5,12(a4) # 20000c <main+0x1fdfc0>
+    2074:	11c40413          	addi	s0,s0,284 # 211c <main+0xd0>
+    2078:	13148493          	addi	s1,s1,305 # 2131 <main+0xe5>
+    207c:	00044503          	lbu	a0,0(s0)
+    2080:	00140413          	addi	s0,s0,1
+    2084:	f81ff0ef          	jal	2004 <pc>
+    2088:	fe941ae3          	bne	s0,s1,207c <main+0x30>
+    208c:	00d00513          	li	a0,13
+    2090:	f75ff0ef          	jal	2004 <pc>
+    2094:	0000e7b7          	lui	a5,0xe
+    2098:	00c00613          	li	a2,12
+    209c:	0a078693          	addi	a3,a5,160 # e0a0 <main+0xc054>
+    20a0:	00000713          	li	a4,0
+    20a4:	00e785b3          	add	a1,a5,a4
+    20a8:	00058023          	sb	zero,0(a1)
+    20ac:	00170713          	addi	a4,a4,1
+    20b0:	fec71ae3          	bne	a4,a2,20a4 <main+0x58>
+    20b4:	0007a623          	sw	zero,12(a5)
+    20b8:	0007a823          	sw	zero,16(a5)
+    20bc:	01478793          	addi	a5,a5,20
+    20c0:	fed790e3          	bne	a5,a3,20a0 <main+0x54>
+    20c4:	002007b7          	lui	a5,0x200
+    20c8:	0f000713          	li	a4,240
+    20cc:	00002437          	lui	s0,0x2
+    20d0:	000024b7          	lui	s1,0x2
+    20d4:	00e7a623          	sw	a4,12(a5) # 20000c <main+0x1fdfc0>
+    20d8:	13440413          	addi	s0,s0,308 # 2134 <main+0xe8>
+    20dc:	15148493          	addi	s1,s1,337 # 2151 <main+0x105>
+    20e0:	00044503          	lbu	a0,0(s0)
+    20e4:	00140413          	addi	s0,s0,1
+    20e8:	f1dff0ef          	jal	2004 <pc>
+    20ec:	fe941ae3          	bne	s0,s1,20e0 <main+0x94>
+    20f0:	00d00513          	li	a0,13
+    20f4:	f11ff0ef          	jal	2004 <pc>
+    20f8:	00001737          	lui	a4,0x1
+    20fc:	002007b7          	lui	a5,0x200
+    2100:	fff70713          	addi	a4,a4,-1 # fff <_start-0x1001>
+    2104:	00e7a623          	sw	a4,12(a5) # 20000c <main+0x1fdfc0>
+    2108:	00e7a623          	sw	a4,12(a5)
+    210c:	005007b7          	lui	a5,0x500
+    2110:	00100713          	li	a4,1
+    2114:	00e7a823          	sw	a4,16(a5) # 500010 <main+0x4fdfc4>
+    2118:	0000006f          	j	2118 <main+0xcc>
+    211c:	41454c43          	.insn	4, 0x41454c43
+    2120:	4952                	.insn	2, 0x4952
+    2122:	474e                	.insn	2, 0x474e
+    2124:	4120                	.insn	2, 0x4120
+    2126:	5050                	.insn	2, 0x5050
+    2128:	5420                	.insn	2, 0x5420
+    212a:	4241                	.insn	2, 0x4241
+    212c:	454c                	.insn	2, 0x454c
+    212e:	2e2e                	.insn	2, 0x2e2e
+    2130:	002e                	.insn	2, 0x002e
+    2132:	0000                	.insn	2, 0x0000
+    2134:	5041                	.insn	2, 0x5041
+    2136:	5350                	.insn	2, 0x5350
+    2138:	4320                	.insn	2, 0x4320
+    213a:	454c                	.insn	2, 0x454c
+    213c:	5241                	.insn	2, 0x5241
+    213e:	4445                	.insn	2, 0x4445
+    2140:	2d20                	.insn	2, 0x2d20
+    2142:	6420                	.insn	2, 0x6420
+    2144:	6c6e776f          	jal	a4,e980a <main+0xe77be>
+    2148:	2064616f          	jal	sp,4834e <main+0x46302>
+    214c:	6761                	.insn	2, 0x6761
+    214e:	6961                	.insn	2, 0x6961
+    2150:	006e                	.insn	2, 0x006e

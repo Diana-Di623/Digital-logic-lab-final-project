@@ -1,0 +1,41 @@
+
+byte_test.elf:     file format elf32-littleriscv
+
+
+Disassembly of section .text:
+
+00000000 <_start>:
+   0:	40000293          	li	t0,1024
+   4:	11223337          	lui	t1,0x11223
+   8:	34430313          	addi	t1,t1,836 # 11223344 <_start+0x11223344>
+   c:	0062a023          	sw	t1,0(t0)
+  10:	0aa00393          	li	t2,170
+  14:	007280a3          	sb	t2,1(t0)
+  18:	0bb00393          	li	t2,187
+  1c:	00728123          	sb	t2,2(t0)
+  20:	00128e03          	lb	t3,1(t0)
+  24:	01c2a823          	sw	t3,16(t0)
+  28:	0012ce03          	lbu	t3,1(t0)
+  2c:	01c2aa23          	sw	t3,20(t0)
+  30:	00228e03          	lb	t3,2(t0)
+  34:	01c2ac23          	sw	t3,24(t0)
+  38:	0022ce03          	lbu	t3,2(t0)
+  3c:	01c2ae23          	sw	t3,28(t0)
+  40:	00029e03          	lh	t3,0(t0)
+  44:	03c2a023          	sw	t3,32(t0)
+  48:	0022de03          	lhu	t3,2(t0)
+  4c:	03c2a223          	sw	t3,36(t0)
+  50:	000053b7          	lui	t2,0x5
+  54:	56638393          	addi	t2,t2,1382 # 5566 <_start+0x5566>
+  58:	00729123          	sh	t2,2(t0)
+  5c:	0002ae83          	lw	t4,0(t0)
+  60:	03d2a423          	sw	t4,40(t0)
+  64:	07f00393          	li	t2,127
+  68:	007281a3          	sb	t2,3(t0)
+  6c:	0002ae83          	lw	t4,0(t0)
+  70:	03d2a623          	sw	t4,44(t0)
+  74:	01d2a023          	sw	t4,0(t0)
+  78:	0000c3b7          	lui	t2,0xc
+  7c:	0de38393          	addi	t2,t2,222 # c0de <_start+0xc0de>
+  80:	0272a823          	sw	t2,48(t0)
+  84:	0000006f          	j	84 <_start+0x84>

@@ -1,0 +1,15 @@
+# Vivado 生成物
+*.cache/
+*.hw/
+*.sim/
+*.ip_user_files/
+*.runs/
+*.gen/
+*.dcp
+*.bit
+*.ltx
+*.wdb
+*.jou
+*.log
+*.str
+*.pb

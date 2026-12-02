@@ -1,0 +1,123 @@
+
+kb_probe.elf:     file format elf32-littleriscv
+
+
+Disassembly of section .app:
+
+00002000 <_start>:
+    2000:	0240006f          	j	2024 <main>
+
+00002004 <u>:
+    2004:	00500737          	lui	a4,0x500
+    2008:	00c70713          	addi	a4,a4,12 # 50000c <main+0x4fdfe8>
+    200c:	00072783          	lw	a5,0(a4)
+    2010:	0017f793          	andi	a5,a5,1
+    2014:	fe079ce3          	bnez	a5,200c <u+0x8>
+    2018:	005007b7          	lui	a5,0x500
+    201c:	00a7a423          	sw	a0,8(a5) # 500008 <main+0x4fdfe4>
+    2020:	00008067          	ret
+
+00002024 <main>:
+    2024:	fd010113          	addi	sp,sp,-48
+    2028:	02112623          	sw	ra,44(sp)
+    202c:	02812423          	sw	s0,40(sp)
+    2030:	02912223          	sw	s1,36(sp)
+    2034:	03212023          	sw	s2,32(sp)
+    2038:	01312e23          	sw	s3,28(sp)
+    203c:	01412c23          	sw	s4,24(sp)
+    2040:	01512a23          	sw	s5,20(sp)
+    2044:	002007b7          	lui	a5,0x200
+    2048:	0007a823          	sw	zero,16(a5) # 200010 <main+0x1fdfec>
+    204c:	00100713          	li	a4,1
+    2050:	003007b7          	lui	a5,0x300
+    2054:	00e7ae23          	sw	a4,28(a5) # 30001c <main+0x2fdff8>
+    2058:	00012623          	sw	zero,12(sp)
+    205c:	7cf00713          	li	a4,1999
+    2060:	00c12783          	lw	a5,12(sp)
+    2064:	0ef77463          	bgeu	a4,a5,214c <main+0x128>
+    2068:	005006b7          	lui	a3,0x500
+    206c:	00468713          	addi	a4,a3,4 # 500004 <main+0x4fdfe0>
+    2070:	06300613          	li	a2,99
+    2074:	00072783          	lw	a5,0(a4)
+    2078:	0017f793          	andi	a5,a5,1
+    207c:	0e079063          	bnez	a5,215c <main+0x138>
+    2080:	002007b7          	lui	a5,0x200
+    2084:	00100713          	li	a4,1
+    2088:	00e7a423          	sw	a4,8(a5) # 200008 <main+0x1fdfe4>
+    208c:	000027b7          	lui	a5,0x2
+    2090:	00002737          	lui	a4,0x2
+    2094:	17c78793          	addi	a5,a5,380 # 217c <main+0x158>
+    2098:	002006b7          	lui	a3,0x200
+    209c:	1a570713          	addi	a4,a4,421 # 21a5 <main+0x181>
+    20a0:	0007c603          	lbu	a2,0(a5)
+    20a4:	00178793          	addi	a5,a5,1
+    20a8:	00c6a023          	sw	a2,0(a3) # 200000 <main+0x1fdfdc>
+    20ac:	fee79ae3          	bne	a5,a4,20a0 <main+0x7c>
+    20b0:	05300513          	li	a0,83
+    20b4:	f51ff0ef          	jal	2004 <u>
+    20b8:	05400513          	li	a0,84
+    20bc:	f49ff0ef          	jal	2004 <u>
+    20c0:	04100513          	li	a0,65
+    20c4:	f41ff0ef          	jal	2004 <u>
+    20c8:	05200513          	li	a0,82
+    20cc:	f39ff0ef          	jal	2004 <u>
+    20d0:	05400513          	li	a0,84
+    20d4:	00300a37          	lui	s4,0x300
+    20d8:	f2dff0ef          	jal	2004 <u>
+    20dc:	004a0493          	addi	s1,s4,4 # 300004 <main+0x2fdfe0>
+    20e0:	00900913          	li	s2,9
+    20e4:	00d00a93          	li	s5,13
+    20e8:	0004a783          	lw	a5,0(s1)
+    20ec:	0017f793          	andi	a5,a5,1
+    20f0:	fe078ce3          	beqz	a5,20e8 <main+0xc4>
+    20f4:	000a2403          	lw	s0,0(s4)
+    20f8:	03c00513          	li	a0,60
+    20fc:	f09ff0ef          	jal	2004 <u>
+    2100:	0ff47993          	zext.b	s3,s0
+    2104:	0049d793          	srli	a5,s3,0x4
+    2108:	00f47413          	andi	s0,s0,15
+    210c:	05778513          	addi	a0,a5,87
+    2110:	00f96463          	bltu	s2,a5,2118 <main+0xf4>
+    2114:	03078513          	addi	a0,a5,48
+    2118:	eedff0ef          	jal	2004 <u>
+    211c:	05740513          	addi	a0,s0,87
+    2120:	00896463          	bltu	s2,s0,2128 <main+0x104>
+    2124:	03040513          	addi	a0,s0,48
+    2128:	eddff0ef          	jal	2004 <u>
+    212c:	07c00513          	li	a0,124
+    2130:	ed5ff0ef          	jal	2004 <u>
+    2134:	fb599ae3          	bne	s3,s5,20e8 <main+0xc4>
+    2138:	04500513          	li	a0,69
+    213c:	ec9ff0ef          	jal	2004 <u>
+    2140:	04e00513          	li	a0,78
+    2144:	ec1ff0ef          	jal	2004 <u>
+    2148:	fa1ff06f          	j	20e8 <main+0xc4>
+    214c:	00c12783          	lw	a5,12(sp)
+    2150:	00178793          	addi	a5,a5,1
+    2154:	00f12623          	sw	a5,12(sp)
+    2158:	f09ff06f          	j	2060 <main+0x3c>
+    215c:	0006a783          	lw	a5,0(a3)
+    2160:	00012623          	sw	zero,12(sp)
+    2164:	00c12783          	lw	a5,12(sp)
+    2168:	f0f666e3          	bltu	a2,a5,2074 <main+0x50>
+    216c:	00c12783          	lw	a5,12(sp)
+    2170:	00178793          	addi	a5,a5,1
+    2174:	00f12623          	sw	a5,12(sp)
+    2178:	fedff06f          	j	2164 <main+0x140>
+    217c:	5f626b5b          	.insn	4, 0x5f626b5b
+    2180:	7270                	.insn	2, 0x7270
+    2182:	5d65626f          	jal	tp,58758 <main+0x56734>
+    2186:	6b20                	.insn	2, 0x6b20
+    2188:	7965                	.insn	2, 0x7965
+    218a:	2d20                	.insn	2, 0x2d20
+    218c:	203e                	.insn	2, 0x203e
+    218e:	68683c27          	.insn	4, 0x68683c27
+    2192:	277c                	.insn	2, 0x277c
+    2194:	2020                	.insn	2, 0x2020
+    2196:	4528                	.insn	2, 0x4528
+    2198:	746e                	.insn	2, 0x746e
+    219a:	7265                	.insn	2, 0x7265
+    219c:	2d20                	.insn	2, 0x2d20
+    219e:	203e                	.insn	2, 0x203e
+    21a0:	294e452b          	.insn	4, 0x294e452b
+    21a4:	000d                	.insn	2, 0x000d
