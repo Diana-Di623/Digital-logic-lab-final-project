@@ -1,13 +1,24 @@
 #-----------------------------------------------------------
-# Vivado v2020.2 (64-bit)
-# SW Build 3064766 on Wed Nov 18 09:12:45 MST 2020
-# IP Build 3064653 on Wed Nov 18 14:17:31 MST 2020
-# Start of session at: Wed Dec  2 11:48:22 2026
-# Process ID: 3816
-# Current directory: C:/Users/HUAWEI1/lab/lab12
-# Command line: vivado.exe -gui_launcher_event rodinguilauncherevent15556 C:\Users\HUAWEI1\lab\lab12\lab12.xpr
-# Log file: C:/Users/HUAWEI1/lab/lab12/vivado.log
-# Journal file: C:/Users/HUAWEI1/lab/lab12\vivado.jou
+# Vivado v2025.2 (64-bit)
+# SW Build 6299465 on Fri Nov 14 12:34:56 MST 2025
+# IP Build 6300035 on Fri Nov 14 10:48:45 MST 2025
+# SharedData Build 6298862 on Thu Nov 13 04:50:51 MST 2025
+# Start of session at: Wed Dec  2 18:50:28 2026
+# Process ID         : 92
+# Current directory  : /data/Xilinx/project/Digital-logic-lab-final-project
+# Command line       : vivado -mode batch -source /tmp/verify_lab12_impl.tcl -notrace
+# Log file           : /data/Xilinx/project/Digital-logic-lab-final-project/vivado.log
+# Journal file       : /data/Xilinx/project/Digital-logic-lab-final-project/vivado.jou
+# Running On         : kirin-Thinkbook-14-G5-IRH
+# Platform           : Ubuntu
+# Operating System   : Ubuntu 24.04.5 LTS
+# Processor Detail   : Intel(R) Core(TM) Ultra 5 225H
+# CPU Frequency      : 1600.000 MHz
+# CPU Physical cores : 14
+# CPU Logical cores  : 14
+# Host memory        : 33113 MB
+# Swap memory        : 2147 MB
+# Total Virtual      : 35260 MB
+# Available Virtual  : 15634 MB
 #-----------------------------------------------------------
-start_gui
-open_project C:/Users/HUAWEI1/lab/lab12/lab12.xpr
+source /tmp/verify_lab12_impl.tcl -notrace

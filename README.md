@@ -1,13 +1,13 @@
 # lab12 —— 完整 Vivado 工程
 
-> **解压后直接用 Vivado 2020.2 打开 `lab12.xpr`。**
+> **解压后直接用 Vivado 2025.2 打开 `lab12.xpr`。**
 
 ---
 
 ## 打开
 
 ```
-Vivado 2020.2 → File → Open Project → 选 lab12.xpr
+Vivado 2025.2 → File → Open Project → 选 lab12.xpr
 ```
 
 **顶层模块**：`lab12_top`（在 `top/lab12_top.v`）
@@ -104,12 +104,28 @@ python tools/uart_load.py --port COM5 --reset
 
 **板子上敲 `app`** 运行。
 
+## 板载耳机输出 / 键盘钢琴
+
+工程已启用 Nexys A7 的 J8 3.5 mm 音频输出口。烧写 bitstream 后插入有线耳机，
+使用 PS/2 键盘按下列按键即可演奏；松开琴键后停止发声：
+
+| 按键 | A | S | D | F | G | H | J | K |
+|---|---|---|---|---|---|---|---|---|
+| 音名 | C5 | D5 | E5 | F5 | G5 | A5 | B5 | C6 |
+
+使用 `-` 降低音量、`=`（或 `+`）提高音量，共五档：静音、25%、50%、
+75%、100%，复位后的默认音量为 50%。
+
+音频采用 48 kHz 采样、16 位 DDS 相位累加器和约 390.625 kHz 的 8 位 PWM。
+为了保护听力，正弦波数字幅度默认限制在满量程约 31%。第一次测试时请先摘下
+耳机或把耳机放远，确认音量合适后再佩戴。
+
 ---
 
 ## 关键注意
 
-1. **`ip/clk_wiz_25MHZ/` 必须包含** —— `.xpr` 引用它，丢了会综合失败
-2. **`top/lab12_top.v` 的 `INIT_FILE`** 是 `"../sw/v4_image.hex"`（**相对 `lab12/`**）—— 移动目录时要注意
+1. **`ip/clk_wiz_25MHZ/` 必须包含** —— `.xpr` 直接引用其中两个 Verilog 文件，避免旧版 XCI 在 Vivado 2025.2 中被锁定
+2. **`top/lab12_top.v` 的 `INIT_FILE`** 是 `"../sw/v4_image.hex"`（Vivado 相对 `rtl/unified_ram.v` 所在目录解析）—— 移动目录时要注意
 3. **Vivado 打开时会自动重建** `.cache/`、`.hw/`、`.ip_user_files/`（本包里没有）
 4. **`rtl/imem_bram.v` 和 `unified_mem.v` 是旧文件**，没被例化，不影响
 
