@@ -15,7 +15,7 @@ _start:
 1:  j       1b                   /* main 不应返回，兜底死循环 */
     .size _start, .-_start
 
-/* 固定中断入口：链接脚本把本节放到 0x1F00。
+/* 固定中断入口：链接脚本把本节放到 0x1FC0。
  * 仅使用 t0/t1，并在栈上保存；写 TIMER_IRQ_PENDING 清除中断源后返回。
  */
     .section .irq_vector, "ax"

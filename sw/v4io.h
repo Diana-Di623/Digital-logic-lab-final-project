@@ -20,6 +20,9 @@
 #define UART_TX    (*(volatile unsigned int *)0x00500008u)   /* 发字符 */
 #define UART_STAT  (*(volatile unsigned int *)0x0050000Cu)   /* bit0 TX 满 */
 #define UART_RST   (*(volatile unsigned int *)0x00500010u)   /* 写 1 复位 CPU（exit） */
+#define AUDIO_NOTE (*(volatile unsigned int *)0x00600000u)   /* bit3 发声，bit2:0 音符 */
+#define AUDIO_VOLUME (*(volatile unsigned int *)0x00600004u) /* 音量 0..4 */
+#define AUDIO_HOLD (*(volatile unsigned int *)0x00600008u)   /* 持续 25MHz 拍数，0=保持 */
 
 #define CR 0x0D
 

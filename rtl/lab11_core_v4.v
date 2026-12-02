@@ -20,15 +20,17 @@ module lab11_core_v4 #(
     input  wire rst,
     input  wire ps2_clk,
     input  wire ps2_data,
-    input  wire uart_txd_in,      // 预留（串口下一步接）
+    input  wire uart_txd_in,
     output wire uart_rxd_out,
     output wire vga_hs,
     output wire vga_vs,
     output wire [3:0] vga_r,
     output wire [3:0] vga_g,
     output wire [3:0] vga_b,
-    output wire [7:0] ps2_scan,
-    output wire       ps2_scan_valid
+    output reg  [3:0] audio_note_data,
+    output reg        audio_note_valid,
+    output reg  [2:0] audio_volume,
+    output reg [31:0] audio_hold_cycles
 );
 
 
@@ -41,10 +43,6 @@ module lab11_core_v4 #(
         .clk(clk25), .rst(rst), .ps2_clk(ps2_clk), .ps2_data(ps2_data),
         .code(scan), .valid(scan_valid), .is_break(is_break), .is_ext(is_ext)
     );
-
-    // 给板级音频电子琴复用同一份接收结果，避免重复采样 PS/2 总线。
-    assign ps2_scan       = scan;
-    assign ps2_scan_valid = scan_valid;
 
     wire [7:0] k_ascii;
     wire       k_valid;
@@ -216,6 +214,8 @@ module lab11_core_v4 #(
     // UART（MMIO 0x005）：8O1 115200，TX/RX 各 16 深 FIFO
     //==================================================================
     wire is_uart = (seg == 12'h005);
+    wire is_audio = (seg == 12'h006);
+    wire audio_wr = is_audio && dwe_p && !stall_cpu;
 
     // ---- 串口镜像：显示写（0x002+0）同时推 UART TX ----
     reg mirror_en;
@@ -296,7 +296,37 @@ module lab11_core_v4 #(
     end
     wire cpu_rst = rst | uart_cpureset;
 
-    rv32ip #(.IRQ_VECTOR(32'h0000_1F00)) u_cpu (
+    //==================================================================
+    // 音频 MMIO（0x006）：键位映射完全由软件决定
+    //   +0x00 写：bit3=发声，bit2:0=音符编号；每次写入都产生触发脉冲
+    //   +0x04 读写：音量 0..4
+    //   +0x08 读写：自动持续的 25 MHz 时钟拍数，0=持续发声
+    //==================================================================
+    always @(posedge clk25) begin
+        if (rst) begin
+            audio_note_data   <= 4'd0;
+            audio_note_valid  <= 1'b0;
+            audio_volume      <= 3'd2;
+            audio_hold_cycles <= 32'd6_250_000;
+        end else if (uart_cpureset) begin
+            audio_note_data   <= 4'd0;
+            audio_note_valid  <= 1'b1; // CPU 软复位时立即停止当前音符
+            audio_volume      <= 3'd2;
+            audio_hold_cycles <= 32'd6_250_000;
+        end else begin
+            audio_note_valid <= 1'b0;
+            if (audio_wr && (off == 12'h000)) begin
+                audio_note_data  <= din[3:0];
+                audio_note_valid <= 1'b1;
+            end
+            if (audio_wr && (off == 12'h004))
+                audio_volume <= (din[2:0] > 3'd4) ? 3'd4 : din[2:0];
+            if (audio_wr && (off == 12'h008))
+                audio_hold_cycles <= din;
+        end
+    end
+
+    rv32ip #(.IRQ_VECTOR(32'h0000_1FC0)) u_cpu (
         .clock(clk25), .reset(cpu_rst), .ce(cpu_ce), .irq(timer_irq),
         .imemaddr(iaddr), .imemdataout(idata), .imemclk(),
         .dmemaddr(daddr), .dmemdataout(dmem_dout), .dmemdatain(din),
@@ -425,6 +455,9 @@ module lab11_core_v4 #(
                                   (off == 12'h004) ? {31'd0, !uart_rx_empty} :
                                   (off == 12'h00C) ? {30'd0, uart_rx_ovf, uart_tx_full} :
                                   32'd0)
+                     : is_audio ? ((off == 12'h000) ? {28'd0, audio_note_data} :
+                                   (off == 12'h004) ? {29'd0, audio_volume} :
+                                   (off == 12'h008) ? audio_hold_cycles : 32'd0)
                      : (is_ram ? ram_dout : 32'd0);
 
     // 数据写：字节使能 + 只写 RAM 段

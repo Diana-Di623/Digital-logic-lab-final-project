@@ -50,6 +50,94 @@ PROTO_STATUS = 0x03
 PROTO_RESET = 0x00
 
 
+class PosixSerial:
+    """Linux/Unix 上使用标准库的 8O1 串口，接口兼容本脚本所需的 pyserial 方法。"""
+
+    def __init__(self, port, baud, timeout):
+        import termios
+
+        speed = getattr(termios, "B%d" % baud, None)
+        if speed is None:
+            raise ValueError("当前系统不支持 %d 波特率" % baud)
+        self.fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        self.timeout = timeout
+        try:
+            attr = termios.tcgetattr(self.fd)
+            attr[0] = 0                         # 原始输入，保留 0x00 等协议字节
+            attr[1] = 0                         # 不做输出转换
+            attr[2] &= ~(termios.CSIZE | termios.CSTOPB)
+            if hasattr(termios, "CRTSCTS"):
+                attr[2] &= ~termios.CRTSCTS
+            attr[2] |= (termios.CS8 | termios.CLOCAL | termios.CREAD |
+                        termios.PARENB | termios.PARODD)
+            attr[3] = 0                         # 非规范模式，不回显
+            attr[4] = speed
+            attr[5] = speed
+            attr[6][termios.VMIN] = 0
+            attr[6][termios.VTIME] = 0
+            termios.tcsetattr(self.fd, termios.TCSANOW, attr)
+            termios.tcflush(self.fd, termios.TCIFLUSH)
+        except BaseException:
+            os.close(self.fd)
+            raise
+
+    def read(self, count=1):
+        import select
+
+        if count <= 0:
+            return b""
+        deadline = None if self.timeout is None else time.monotonic() + self.timeout
+        data = bytearray()
+        while len(data) < count:
+            remaining = None if deadline is None else max(0, deadline - time.monotonic())
+            if not select.select([self.fd], [], [], remaining)[0]:
+                break
+            try:
+                chunk = os.read(self.fd, count - len(data))
+            except BlockingIOError:
+                continue
+            if not chunk:
+                break
+            data.extend(chunk)
+        return bytes(data)
+
+    def write(self, data):
+        import select
+
+        view = memoryview(data)
+        sent = 0
+        while sent < len(view):
+            select.select([], [self.fd], [], None)
+            try:
+                sent += os.write(self.fd, view[sent:])
+            except BlockingIOError:
+                continue
+        return sent
+
+    def flush(self):
+        import termios
+
+        termios.tcdrain(self.fd)
+
+    def close(self):
+        os.close(self.fd)
+
+
+def open_serial(port, baud, timeout):
+    try:
+        import serial
+    except ModuleNotFoundError as exc:
+        if exc.name != "serial":
+            raise
+        if os.name != "posix":
+            raise RuntimeError("当前系统需要 pyserial：python -m pip install pyserial") from exc
+        return PosixSerial(port, baud, timeout)
+    return serial.Serial(port, baud, timeout=timeout,
+                         bytesize=serial.EIGHTBITS,
+                         parity=serial.PARITY_ODD,
+                         stopbits=serial.STOPBITS_ONE)
+
+
 def parse_hex(path):
     """解析 $readmemh 格式：@ADDR（字地址）+ 每行一个 32 位字。返回 [(byte_addr, word)]"""
     words = []
@@ -129,14 +217,19 @@ def main():
         return 0
 
     if not args.port:
-        print("需要 --port（如 COM5）。可用串口见: python -c \"import serial.tools.list_ports as l; print([p.device for p in l.comports()])\"")
+        print("需要 --port：Windows 通常是 COM5；Linux 通常是 /dev/ttyUSB0 或 /dev/ttyACM0")
         return 1
 
-    import serial
-    ser = serial.Serial(args.port, args.baud, timeout=args.timeout,
-                        bytesize=serial.EIGHTBITS,
-                        parity=serial.PARITY_ODD,
-                        stopbits=serial.STOPBITS_ONE)
+    if os.name != "nt" and args.port.upper().startswith("COM"):
+        print("错误：当前是 Linux 环境，COM5 是 Windows 端口名。")
+        print("请用 ls /dev/ttyUSB* /dev/ttyACM* 查找设备，再使用实际端口（例如 /dev/ttyUSB1）。")
+        return 1
+
+    try:
+        ser = open_serial(args.port, args.baud, args.timeout)
+    except (OSError, ValueError, RuntimeError) as exc:
+        print("打开串口 %s 失败：%s" % (args.port, exc))
+        return 1
     print("已打开 %s @ %d 8O1" % (args.port, args.baud))
 
     def send(b):
@@ -224,6 +317,13 @@ def main():
             if tail:
                 print("--- 程序输出 ---")
                 print(tail.decode("utf-8", "replace"))
+        elif payload:
+            # cmd_load() 会一直等待协议字节。下载完成后主动复位 CPU，
+            # 避免板子停在 "LOAD ready" 而必须按 BTNC。
+            print("发送 0x00（退出下载模式并回到 Shell）")
+            send(PROTO_RESET)
+            ser.flush()
+            time.sleep(0.2)
     finally:
         ser.close()
 
