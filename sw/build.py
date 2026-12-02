@@ -5,12 +5,32 @@
     python build.py start.S byte_test.S   # -> byte_test.*
 """
 import os
+import shutil
 import subprocess
 import sys
 
-ROOT = r"C:\Users\HUAWEI1\lab\lab00"
-BIN = os.path.join(ROOT, r"tools\riscv\toolchain\xpack-riscv-none-elf-gcc-15.2.0-1\bin")
-SW = os.path.join(ROOT, r"lab11\sw")
+SW = os.path.dirname(os.path.abspath(__file__))
+
+
+def find_tool(name):
+    """支持 PATH、RISCV_PREFIX，以及本机 Vivado 2025.2 自带工具链。"""
+    prefix = os.environ.get("RISCV_PREFIX", "")
+    candidates = []
+    if prefix:
+        candidates.append(prefix + name)
+    for triplet in ("riscv-none-elf-", "riscv64-unknown-elf-",
+                    "riscv32-unknown-elf-"):
+        p = shutil.which(triplet + name)
+        if p:
+            candidates.append(p)
+    candidates.append(os.path.join(
+        "/data/Xilinx/2025.2/gnu/riscv/lin/bin",
+        "riscv64-unknown-elf-" + name))
+    for p in candidates:
+        if os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    raise FileNotFoundError(
+        "找不到 RISC-V 工具 %s；请把工具链加入 PATH 或设置 RISCV_PREFIX" % name)
 
 
 def run(cmd, cwd=SW):
@@ -24,10 +44,10 @@ def run(cmd, cwd=SW):
 
 
 def main():
-    gcc = os.path.join(BIN, "riscv-none-elf-gcc.exe")
-    objcopy = os.path.join(BIN, "riscv-none-elf-objcopy.exe")
-    objdump = os.path.join(BIN, "riscv-none-elf-objdump.exe")
-    size_tool = os.path.join(BIN, "riscv-none-elf-size.exe")
+    gcc = find_tool("gcc")
+    objcopy = find_tool("objcopy")
+    objdump = find_tool("objdump")
+    size_tool = find_tool("size")
 
     argv = sys.argv[1:]
     app_mode = "--app" in argv

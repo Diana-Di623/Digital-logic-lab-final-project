@@ -180,6 +180,7 @@ module lab11_core_v4 #(
     wire        dwe;
     wire        dmemre;
     wire        stall_cpu;
+    wire        timer_irq;
     // MMIO 单拍触发：dwe/dmemre 取上升沿（CPU 可能给两拍）
     reg dwe_d, dmemre_d;
     always @(posedge clk25) begin
@@ -295,8 +296,8 @@ module lab11_core_v4 #(
     end
     wire cpu_rst = rst | uart_cpureset;
 
-    rv32ip u_cpu (
-        .clock(clk25), .reset(cpu_rst), .ce(cpu_ce),
+    rv32ip #(.IRQ_VECTOR(32'h0000_1F00)) u_cpu (
+        .clock(clk25), .reset(cpu_rst), .ce(cpu_ce), .irq(timer_irq),
         .imemaddr(iaddr), .imemdataout(idata), .imemclk(),
         .dmemaddr(daddr), .dmemdataout(dmem_dout), .dmemdatain(din),
         .dmemrdclk(), .dmemwrclk(), .dmemop(dmemop), .dmemwe(dwe),
@@ -334,6 +335,58 @@ module lab11_core_v4 #(
     wire is_kb   = (seg == 12'h003);
     assign kb_clear = is_kb && dwe_p && !stall_cpu && (off == 12'h01C);   // 清空键盘 FIFO
     wire is_timer= (seg == 12'h004);
+
+    //==================================================================
+    // 简单定时中断（25 MHz 时钟域）
+    //   +0x08 周期拍数（非零）
+    //   +0x0C 控制：bit0=使能，bit1=周期模式
+    //   +0x10 挂起：读 bit0；写 1 清除
+    //==================================================================
+    reg [31:0] irq_period;
+    reg [31:0] irq_countdown;
+    reg        irq_enable;
+    reg        irq_periodic;
+    reg        irq_pending;
+    wire       timer_wr = is_timer && dwe_p && !stall_cpu;
+
+    assign timer_irq = irq_pending;
+
+    always @(posedge clk25) begin
+        if (rst) begin
+            irq_period    <= 32'd25_000_000;
+            irq_countdown <= 32'd25_000_000;
+            irq_enable    <= 1'b0;
+            irq_periodic  <= 1'b0;
+            irq_pending   <= 1'b0;
+        end else begin
+            if (timer_wr && (off == 12'h008) && (din != 32'd0)) begin
+                irq_period <= din;
+                if (!irq_enable)
+                    irq_countdown <= din;
+            end
+
+            if (timer_wr && (off == 12'h00C)) begin
+                irq_enable    <= din[0];
+                irq_periodic  <= din[1];
+                irq_countdown <= irq_period;
+                if (!din[0])
+                    irq_pending <= 1'b0;
+            end else if (irq_enable) begin
+                if (irq_countdown <= 32'd1) begin
+                    irq_pending <= 1'b1;
+                    if (irq_periodic)
+                        irq_countdown <= irq_period;
+                    else
+                        irq_enable <= 1'b0;
+                end else begin
+                    irq_countdown <= irq_countdown - 32'd1;
+                end
+            end
+
+            if (timer_wr && (off == 12'h010) && din[0])
+                irq_pending <= 1'b0;
+        end
+    end
     assign color_wr = is_disp && dwe_p && (off == 12'h00C);   // 写行颜色（0..7）
     always @(posedge clk25) begin
         if (rst)            cur_color <= 12'hFFF;
@@ -364,7 +417,10 @@ module lab11_core_v4 #(
                                                      : {24'd0, kb_data})
                                  : 32'd0;
     assign dmem_dout = is_kb   ? mmio_comb
-                     : is_timer ? ((off == 12'h004) ? uptime_cnt : timer_cnt)
+                     : is_timer ? ((off == 12'h004) ? uptime_cnt :
+                                   (off == 12'h008) ? irq_period :
+                                   (off == 12'h00C) ? {30'd0, irq_periodic, irq_enable} :
+                                   (off == 12'h010) ? {31'd0, irq_pending} : timer_cnt)
                      : is_uart ? ((off == 12'h000) ? {24'd0, uart_rx_head} :
                                   (off == 12'h004) ? {31'd0, !uart_rx_empty} :
                                   (off == 12'h00C) ? {30'd0, uart_rx_ovf, uart_tx_full} :

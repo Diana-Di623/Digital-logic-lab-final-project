@@ -3,22 +3,22 @@
 # SW Build 6299465 on Fri Nov 14 12:34:56 MST 2025
 # IP Build 6300035 on Fri Nov 14 10:48:45 MST 2025
 # SharedData Build 6298862 on Thu Nov 13 04:50:51 MST 2025
-# Start of session at: Wed Dec  2 18:50:28 2026
+# Start of session at: Wed Dec  2 19:11:33 2026
 # Process ID         : 92
 # Current directory  : /data/Xilinx/project/Digital-logic-lab-final-project
-# Command line       : vivado -mode batch -source /tmp/verify_lab12_impl.tcl -notrace
+# Command line       : vivado -mode batch -source /tmp/build_lab12_irq.tcl -notrace
 # Log file           : /data/Xilinx/project/Digital-logic-lab-final-project/vivado.log
 # Journal file       : /data/Xilinx/project/Digital-logic-lab-final-project/vivado.jou
 # Running On         : kirin-Thinkbook-14-G5-IRH
 # Platform           : Ubuntu
 # Operating System   : Ubuntu 24.04.5 LTS
 # Processor Detail   : Intel(R) Core(TM) Ultra 5 225H
-# CPU Frequency      : 1600.000 MHz
+# CPU Frequency      : 1737.496 MHz
 # CPU Physical cores : 14
 # CPU Logical cores  : 14
 # Host memory        : 33113 MB
 # Swap memory        : 2147 MB
 # Total Virtual      : 35260 MB
-# Available Virtual  : 15634 MB
+# Available Virtual  : 15977 MB
 #-----------------------------------------------------------
-source /tmp/verify_lab12_impl.tcl -notrace
+source /tmp/build_lab12_irq.tcl -notrace

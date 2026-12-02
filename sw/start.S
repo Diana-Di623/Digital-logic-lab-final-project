@@ -14,3 +14,31 @@ _start:
     call    main
 1:  j       1b                   /* main 不应返回，兜底死循环 */
     .size _start, .-_start
+
+/* 固定中断入口：链接脚本把本节放到 0x1F00。
+ * 仅使用 t0/t1，并在栈上保存；写 TIMER_IRQ_PENDING 清除中断源后返回。
+ */
+    .section .irq_vector, "ax"
+    .align 2
+    .globl irq_vector
+irq_vector:
+    addi    sp, sp, -16
+    sw      t0, 0(sp)
+    sw      t1, 4(sp)
+    lui     t0, 0x00400
+    addi    t1, zero, 1
+    sw      t1, 0x10(t0)
+    la      t0, irq_count
+    lw      t1, 0(t0)
+    addi    t1, t1, 1
+    sw      t1, 0(t0)
+    lw      t1, 4(sp)
+    lw      t0, 0(sp)
+    addi    sp, sp, 16
+    .word   0x30200073             /* mret */
+
+    .section .bss
+    .align 2
+    .globl irq_count
+irq_count:
+    .word 0
