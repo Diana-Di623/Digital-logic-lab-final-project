@@ -97,6 +97,16 @@ static void pdec(unsigned int v)
     }
 }
 
+static void pint(int v)
+{
+    if (v < 0) {
+        pc('-');
+        pdec(0u - (unsigned int)v);
+    } else {
+        pdec((unsigned int)v);
+    }
+}
+
 static void phex(unsigned int v)
 {
     int i;
@@ -182,9 +192,7 @@ static void cmd_load(void)
                 *(volatile unsigned char *)addr = c;
                 sum += c;
                 n   += 1u;
-                if ((n & 0xFFu) == 0u) {
-                    UART_TX = '.';      /* 每 256 字节一个点，避免与文字混在 FIFO 里 */
-                }
+                UART_TX = '.';          /* uart_load.py 每写一个字节等待一次应答 */
             } else {
                 UART_TX = 'E';
             }
@@ -267,7 +275,8 @@ static char gc(void)
             /* u==0：标志误报或空读，落到下面继续查键盘 */
         }
         if (KB_STAT != 0) {
-            return (char)(KB_DATA & 0xFFu);
+            unsigned char k = (unsigned char)(KB_DATA & 0xFFu);
+            return (char)k;
         }
         /* 空转等待；uptime 的软件计时也在这里累加 */
         tick_loop();
@@ -336,6 +345,98 @@ static int strprefix(const char *s, const char *p)
     return 1;
 }
 
+/* ---------- 简单整数表达式：括号、一元正负、乘除、加减 ---------- */
+static const char *expr_p;
+static int expr_error;
+
+static void expr_spaces(void)
+{
+    while (*expr_p == ' ') expr_p++;
+}
+
+static int expr_sum(void);
+
+static int expr_factor(void)
+{
+    int v = 0;
+    int any = 0;
+    expr_spaces();
+    if (*expr_p == '+') {
+        expr_p++;
+        return expr_factor();
+    }
+    if (*expr_p == '-') {
+        expr_p++;
+        return -expr_factor();
+    }
+    if (*expr_p == '(') {
+        expr_p++;
+        v = expr_sum();
+        expr_spaces();
+        if (*expr_p != ')') {
+            expr_error = 1;
+            return 0;
+        }
+        expr_p++;
+        return v;
+    }
+    while (*expr_p >= '0' && *expr_p <= '9') {
+        v = v * 10 + (*expr_p++ - '0');
+        any = 1;
+    }
+    if (!any) expr_error = 1;
+    return v;
+}
+
+static int expr_term(void)
+{
+    int v = expr_factor();
+    for (;;) {
+        int rhs;
+        char op;
+        expr_spaces();
+        op = *expr_p;
+        if (op != '*' && op != '/') return v;
+        expr_p++;
+        rhs = expr_factor();
+        if (op == '*') {
+            v *= rhs;
+        } else if (rhs == 0) {
+            expr_error = 2;
+            return 0;
+        } else {
+            v /= rhs;
+        }
+    }
+}
+
+static int expr_sum(void)
+{
+    int v = expr_term();
+    for (;;) {
+        int rhs;
+        char op;
+        expr_spaces();
+        op = *expr_p;
+        if (op != '+' && op != '-') return v;
+        expr_p++;
+        rhs = expr_term();
+        v = (op == '+') ? v + rhs : v - rhs;
+    }
+}
+
+static int eval_expr(const char *s, int *out)
+{
+    int v;
+    expr_p = s;
+    expr_error = 0;
+    v = expr_sum();
+    expr_spaces();
+    if (*expr_p != 0) expr_error = 1;
+    *out = v;
+    return expr_error;
+}
+
 /* 按名字调用已注册的应用；返回 1=找到并执行了，0=没找到 */
 static int run_app(const char *name)
 {
@@ -363,21 +464,6 @@ static void handle(const char *line)
         cmd_load();
         return;
     }
-    if (streq(line, "help load") || streq(line, "help serial")) {
-        ps("SERIAL LOAD PROTOCOL (8O1 115200)");
-        pc(CR);
-        ps(" 0x01 <addr:4LE> <data:1>  write one byte");
-        pc(CR);
-        ps(" 0x02                      run at 0x2000");
-        pc(CR);
-        ps(" 0x03                      status (n / checksum)");
-        pc(CR);
-        ps(" 0x00                      reset CPU (back to shell)");
-        pc(CR);
-        ps(" addr range: 0x2000..0xDFFF");
-        pc(CR);
-        return;
-    }
     if (streq(line, "help")) {
         ps("help          - this list");
         pc(CR);
@@ -389,9 +475,11 @@ static void handle(const char *line)
         pc(CR);
         ps("irq           - show interrupt count");
         pc(CR);
+        ps("(9+6*6)-3     - integer expression");
+        pc(CR);
         ps("fib <n>       - fib(n), 0 <= n <= 92");
         pc(CR);
-        ps("load          - serial bootloader (type: help load)");
+        ps("load          - serial bootloader");
         pc(CR);
         {
             int i, any = 0;
@@ -483,6 +571,20 @@ static void handle(const char *line)
     if (run_app(line)) {
         return;                     /* 应用跑完并返回了 */
     }
+    {
+        int value;
+        int err = eval_expr(line, &value);
+        if (err == 0) {
+            pint(value);
+            pc(CR);
+            return;
+        }
+        if (err == 2) {
+            ps("Expression error: divide by zero");
+            pc(CR);
+            return;
+        }
+    }
     ps("Unknown Command: ");
     ps(line);
     pc(CR);
@@ -494,7 +596,7 @@ int main(void)
     int n;          /* 当前长度 */
     int cur;        /* 光标位置 0..n */
     int i;
-    ps("RISC-V shell (v4). try: hello / time / fib 10");
+    ps("RISC-V shell (v4). try: (9+6*6)-3");
     pc(CR);
 
     for (;;) {

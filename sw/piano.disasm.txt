@@ -1,0 +1,111 @@
+
+piano.elf:     file format elf32-littleriscv
+
+
+Disassembly of section .app:
+
+00002000 <_start>:
+    2000:	0040006f          	j	2004 <main>
+
+00002004 <main>:
+    2004:	006007b7          	lui	a5,0x600
+    2008:	005f6737          	lui	a4,0x5f6
+    200c:	0007a023          	sw	zero,0(a5) # 600000 <piano_keys+0x5fde9c>
+    2010:	e1070713          	addi	a4,a4,-496 # 5f5e10 <piano_keys+0x5f3cac>
+    2014:	00e7a423          	sw	a4,8(a5)
+    2018:	006007b7          	lui	a5,0x600
+    201c:	00200713          	li	a4,2
+    2020:	00e7a223          	sw	a4,4(a5) # 600004 <piano_keys+0x5fdea0>
+    2024:	000027b7          	lui	a5,0x2
+    2028:	12c78793          	addi	a5,a5,300 # 212c <main+0x128>
+    202c:	002006b7          	lui	a3,0x200
+    2030:	0007c703          	lbu	a4,0(a5)
+    2034:	08071263          	bnez	a4,20b8 <main+0xb4>
+    2038:	00300637          	lui	a2,0x300
+    203c:	000025b7          	lui	a1,0x2
+    2040:	006006b7          	lui	a3,0x600
+    2044:	00300537          	lui	a0,0x300
+    2048:	00460613          	addi	a2,a2,4 # 300004 <piano_keys+0x2fdea0>
+    204c:	01b00813          	li	a6,27
+    2050:	01900893          	li	a7,25
+    2054:	16458593          	addi	a1,a1,356 # 2164 <piano_keys>
+    2058:	00800313          	li	t1,8
+    205c:	02d00e13          	li	t3,45
+    2060:	03d00e93          	li	t4,61
+    2064:	00468693          	addi	a3,a3,4 # 600004 <piano_keys+0x5fdea0>
+    2068:	00300f13          	li	t5,3
+    206c:	02b00f93          	li	t6,43
+    2070:	006002b7          	lui	t0,0x600
+    2074:	00062783          	lw	a5,0(a2)
+    2078:	fe078ee3          	beqz	a5,2074 <main+0x70>
+    207c:	00052783          	lw	a5,0(a0) # 300000 <piano_keys+0x2fde9c>
+    2080:	0ff7f793          	zext.b	a5,a5
+    2084:	07078c63          	beq	a5,a6,20fc <main+0xf8>
+    2088:	fbf78713          	addi	a4,a5,-65
+    208c:	0ff77713          	zext.b	a4,a4
+    2090:	00e8e663          	bltu	a7,a4,209c <main+0x98>
+    2094:	02078793          	addi	a5,a5,32
+    2098:	0ff7f793          	zext.b	a5,a5
+    209c:	00000713          	li	a4,0
+    20a0:	00e583b3          	add	t2,a1,a4
+    20a4:	0003c383          	lbu	t2,0(t2)
+    20a8:	00f39e63          	bne	t2,a5,20c4 <main+0xc0>
+    20ac:	00876713          	ori	a4,a4,8
+    20b0:	00e2a023          	sw	a4,0(t0) # 600000 <piano_keys+0x5fde9c>
+    20b4:	fc1ff06f          	j	2074 <main+0x70>
+    20b8:	00178793          	addi	a5,a5,1
+    20bc:	00e6a023          	sw	a4,0(a3)
+    20c0:	f71ff06f          	j	2030 <main+0x2c>
+    20c4:	00170713          	addi	a4,a4,1
+    20c8:	fc671ce3          	bne	a4,t1,20a0 <main+0x9c>
+    20cc:	01c79c63          	bne	a5,t3,20e4 <main+0xe0>
+    20d0:	0006a783          	lw	a5,0(a3)
+    20d4:	fa0780e3          	beqz	a5,2074 <main+0x70>
+    20d8:	fff78793          	addi	a5,a5,-1
+    20dc:	00f6a023          	sw	a5,0(a3)
+    20e0:	f95ff06f          	j	2074 <main+0x70>
+    20e4:	01d78463          	beq	a5,t4,20ec <main+0xe8>
+    20e8:	f9f796e3          	bne	a5,t6,2074 <main+0x70>
+    20ec:	0006a783          	lw	a5,0(a3)
+    20f0:	f8ff62e3          	bltu	t5,a5,2074 <main+0x70>
+    20f4:	00178793          	addi	a5,a5,1
+    20f8:	fe5ff06f          	j	20dc <main+0xd8>
+    20fc:	006007b7          	lui	a5,0x600
+    2100:	0007a023          	sw	zero,0(a5) # 600000 <piano_keys+0x5fde9c>
+    2104:	000027b7          	lui	a5,0x2
+    2108:	15478793          	addi	a5,a5,340 # 2154 <main+0x150>
+    210c:	002006b7          	lui	a3,0x200
+    2110:	0007c703          	lbu	a4,0(a5)
+    2114:	00071663          	bnez	a4,2120 <main+0x11c>
+    2118:	00000513          	li	a0,0
+    211c:	00008067          	ret
+    2120:	00178793          	addi	a5,a5,1
+    2124:	00e6a023          	sw	a4,0(a3) # 200000 <piano_keys+0x1fde9c>
+    2128:	fe9ff06f          	j	2110 <main+0x10c>
+    212c:	6950                	.insn	2, 0x6950
+    212e:	6e61                	.insn	2, 0x6e61
+    2130:	41203a6f          	jal	s4,5542 <piano_keys+0x33de>
+    2134:	5320                	.insn	2, 0x5320
+    2136:	4420                	.insn	2, 0x4420
+    2138:	4620                	.insn	2, 0x4620
+    213a:	4720                	.insn	2, 0x4720
+    213c:	4820                	.insn	2, 0x4820
+    213e:	4a20                	.insn	2, 0x4a20
+    2140:	4b20                	.insn	2, 0x4b20
+    2142:	202c                	.insn	2, 0x202c
+    2144:	2f2d                	.insn	2, 0x2f2d
+    2146:	45202c2b          	.insn	4, 0x45202c2b
+    214a:	65206373          	.insn	4, 0x65206373
+    214e:	6978                	.insn	2, 0x6978
+    2150:	7374                	.insn	2, 0x7374
+    2152:	000d                	.insn	2, 0x000d
+    2154:	500d                	.insn	2, 0x500d
+    2156:	6169                	.insn	2, 0x6169
+    2158:	6f6e                	.insn	2, 0x6f6e
+    215a:	6320                	.insn	2, 0x6320
+    215c:	6f6c                	.insn	2, 0x6f6c
+    215e:	0d646573          	.insn	4, 0x0d646573
+	...
+
+00002164 <piano_keys>:
+    2164:	66647361 6b6a6867                        asdfghjk.

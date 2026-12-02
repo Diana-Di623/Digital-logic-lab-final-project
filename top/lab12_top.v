@@ -88,8 +88,10 @@ module lab12_top (
     //----------------------------------------------------------------------
     // v4 核心
     //----------------------------------------------------------------------
-    wire [7:0] ps2_scan;
-    wire       ps2_scan_valid;
+    wire [3:0]  audio_note_data;
+    wire        audio_note_valid;
+    wire [2:0]  audio_volume;
+    wire [31:0] audio_hold_cycles;
 
     lab11_core_v4 #(.INIT_FILE(INIT_FILE)) u_core (
         .clk25        (clk25),
@@ -103,17 +105,21 @@ module lab12_top (
         .vga_r        (vga_r),
         .vga_g        (vga_g),
         .vga_b        (vga_b),
-        .ps2_scan     (ps2_scan),
-        .ps2_scan_valid(ps2_scan_valid)
+        .audio_note_data(audio_note_data),
+        .audio_note_valid(audio_note_valid),
+        .audio_volume (audio_volume),
+        .audio_hold_cycles(audio_hold_cycles)
     );
 
-    // 100 MHz 域产生 48 kHz 正弦样本和 390.625 kHz PWM；键盘扫描码
-    // 由核心的 25 MHz PS/2 接收器直接复用。
+    // CPU 通过 0x006 MMIO 写音符编号；音频硬件不识别键盘或 ASCII。
+    // 100 MHz 域产生 48 kHz 正弦样本和 390.625 kHz PWM。
     audio_piano u_audio (
-        .key_clk    (clk25),
-        .key_rst    (core_rst),
-        .scan_code  (ps2_scan),
-        .scan_valid (ps2_scan_valid),
+        .ctrl_clk    (clk25),
+        .ctrl_rst    (core_rst),
+        .note_data   (audio_note_data),
+        .note_valid  (audio_note_valid),
+        .volume_level(audio_volume),
+        .hold_cycles (audio_hold_cycles),
         .audio_clk  (clk100),
         .audio_rst  (btn_db | ~mmcm_locked),
         .aud_pwm    (aud_pwm),

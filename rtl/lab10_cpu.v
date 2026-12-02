@@ -201,7 +201,7 @@ module pl_brancher(
 endmodule
 
 module rv32ip #(
-    parameter IRQ_VECTOR = 32'h0000_1F00
+    parameter IRQ_VECTOR = 32'h0000_1FC0
 ) (
     input  wire        clock,
     input  wire        reset,

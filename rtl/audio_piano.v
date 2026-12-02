@@ -1,11 +1,11 @@
 `timescale 1ns / 1ps
 `default_nettype none
 //==========================================================================
-// audio_piano.v -- PS/2 单音电子琴 + 8 位 PWM 音频输出
+// audio_piano.v -- 软件可编程单音合成器 + 8 位 PWM 音频输出
 //
-// 键位（PS/2 set-2 扫描码）：A S D F G H J K -> C5 D5 E5 F5 G5 A5 B5 C6
-// - / = 分别降低/提高音量，共 0%、25%、50%、75%、100% 五档。
-// key_clk 域记录按下/松开状态；audio_clk 域以 48 kHz 更新 DDS 样本，
+// 本模块只接收音符编号、触发脉冲、持续时间和音量，不识别 PS/2
+// 扫描码或 ASCII。键位到音符的映射由 CPU 软件通过 MMIO 决定。
+// ctrl_clk 域完成自动延音；audio_clk 域以 48 kHz 更新 DDS 样本，
 // 以 100 MHz / 256 = 390.625 kHz 输出 PWM。正弦峰值限制为 40/128，
 // 避免耳机初次测试时音量过大。
 //==========================================================================
@@ -13,10 +13,12 @@ module audio_piano #(
     parameter integer AUDIO_CLK_HZ = 100_000_000,
     parameter integer SAMPLE_HZ    = 48_000
 ) (
-    input  wire       key_clk,
-    input  wire       key_rst,
-    input  wire [7:0] scan_code,
-    input  wire       scan_valid,
+    input  wire        ctrl_clk,
+    input  wire        ctrl_rst,
+    input  wire [3:0]  note_data,       // bit3=发声，bit2:0=音符编号
+    input  wire        note_valid,      // 写 1 拍触发，同音可重新触发
+    input  wire [2:0]  volume_level,    // 0..4
+    input  wire [31:0] hold_cycles,     // ctrl_clk 拍数；0=持续到 note off
     input  wire       audio_clk,
     input  wire       audio_rst,
     output wire       aud_pwm,
@@ -24,89 +26,30 @@ module audio_piano #(
 );
 
     //------------------------------------------------------------------
-    // PS/2 按键状态（25 MHz 域）
+    // 软件写入的音符事件（25 MHz 控制域）
     //------------------------------------------------------------------
-    function [3:0] note_from_scan;
-        input [7:0] code;
-        begin
-            case (code)
-                8'h1C: note_from_scan = {1'b1, 3'd0}; // A: C5
-                8'h1B: note_from_scan = {1'b1, 3'd1}; // S: D5
-                8'h23: note_from_scan = {1'b1, 3'd2}; // D: E5
-                8'h2B: note_from_scan = {1'b1, 3'd3}; // F: F5
-                8'h34: note_from_scan = {1'b1, 3'd4}; // G: G5
-                8'h33: note_from_scan = {1'b1, 3'd5}; // H: A5
-                8'h3B: note_from_scan = {1'b1, 3'd6}; // J: B5
-                8'h42: note_from_scan = {1'b1, 3'd7}; // K: C6
-                default: note_from_scan = 4'b0000;
-            endcase
-        end
-    endfunction
-
-    // 松开当前音时，从仍按住的琴键中选一个继续发声。
-    function [3:0] pick_held_note;
-        input [7:0] held;
-        begin
-            if      (held[7]) pick_held_note = {1'b1, 3'd7};
-            else if (held[6]) pick_held_note = {1'b1, 3'd6};
-            else if (held[5]) pick_held_note = {1'b1, 3'd5};
-            else if (held[4]) pick_held_note = {1'b1, 3'd4};
-            else if (held[3]) pick_held_note = {1'b1, 3'd3};
-            else if (held[2]) pick_held_note = {1'b1, 3'd2};
-            else if (held[1]) pick_held_note = {1'b1, 3'd1};
-            else if (held[0]) pick_held_note = {1'b1, 3'd0};
-            else              pick_held_note = 4'b0000;
-        end
-    endfunction
-
-    reg        break_pending;
-    reg        ext_pending;
-    reg  [7:0] held_keys;
     reg  [2:0] current_note;
     reg        note_active;
-    reg  [2:0] volume_level;
+    reg [31:0] hold_count;
 
-    wire [3:0] mapped_note = note_from_scan(scan_code);
-    wire [7:0] held_after_release =
-        held_keys & ~(8'b0000_0001 << mapped_note[2:0]);
-    wire [3:0] fallback_note = pick_held_note(held_after_release);
-
-    always @(posedge key_clk) begin
-        if (key_rst) begin
-            break_pending <= 1'b0;
-            ext_pending   <= 1'b0;
-            held_keys     <= 8'b0;
+    always @(posedge ctrl_clk) begin
+        if (ctrl_rst) begin
             current_note  <= 3'd0;
             note_active   <= 1'b0;
-            volume_level  <= 3'd2;
-        end else if (scan_valid) begin
-            if (scan_code == 8'hE0) begin
-                ext_pending <= 1'b1;
-            end else if (scan_code == 8'hF0) begin
-                break_pending <= 1'b1;
-            end else begin
-                // 琴键均为非扩展键；扩展键仍需消费完整前缀序列。
-                if (!ext_pending && !break_pending && (scan_code == 8'h4E)) begin
-                    if (volume_level != 3'd0)
-                        volume_level <= volume_level - 3'd1;
-                end else if (!ext_pending && !break_pending && (scan_code == 8'h55)) begin
-                    if (volume_level != 3'd4)
-                        volume_level <= volume_level + 3'd1;
-                end else if (!ext_pending && mapped_note[3]) begin
-                    if (break_pending) begin
-                        held_keys[mapped_note[2:0]] <= 1'b0;
-                        if (note_active && (current_note == mapped_note[2:0])) begin
-                            note_active  <= fallback_note[3];
-                            current_note <= fallback_note[2:0];
-                        end
-                    end else begin
-                        held_keys[mapped_note[2:0]] <= 1'b1;
-                        current_note <= mapped_note[2:0];
-                        note_active  <= 1'b1;
-                    end
+            hold_count    <= 32'd0;
+        end else begin
+            if (note_valid) begin
+                current_note <= note_data[2:0];
+                note_active  <= note_data[3];
+                if (note_data[3]) begin
+                    hold_count <= hold_cycles;
+                end else begin
+                    hold_count <= 32'd0;
                 end
-                break_pending <= 1'b0;
-                ext_pending   <= 1'b0;
+            end else if (hold_count != 32'd0) begin
+                hold_count <= hold_count - 32'd1;
+                if (hold_count == 32'd1)
+                    note_active <= 1'b0;
             end
         end
     end
