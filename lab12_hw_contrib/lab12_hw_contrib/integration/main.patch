@@ -1,0 +1,789 @@
+diff --git a/rtl/lab10_cpu.v b/rtl/lab10_cpu.v
+index 863c2f9..97ec56e 100755
+--- a/rtl/lab10_cpu.v
++++ b/rtl/lab10_cpu.v
+@@ -200,13 +200,11 @@ module pl_brancher(
+     assign pcbsrc = (Branch == 3'b010);
+ endmodule
+ 
+-module rv32ip #(
+-    parameter IRQ_VECTOR = 32'h0000_1FC0
+-) (
++module rv32ip(
+     input  wire        clock,
+     input  wire        reset,
+     input  wire        ce,
+-    input  wire        irq,
++    input  wire        timer_irq,
+     output wire [31:0] imemaddr,
+     input  wire [31:0] imemdataout,
+     output wire        imemclk,
+@@ -223,14 +221,12 @@ module rv32ip #(
+     output wire [31:0] dbgdata
+ );
+     reg  [31:0] pc;
+-    reg  [31:0] irq_mepc;
+-    reg         irq_active;
+-    reg         id_valid;
+     wire [31:0] nextpc;
+     wire [31:0] imem_instr;
+ 
+     reg  [31:0] id_pc;
+     reg  [31:0] instr;
++    reg         id_valid;
+     wire [31:0] id_imm;
+     wire [31:0] id_rs1_data;
+     wire [31:0] id_rs2_data;
+@@ -252,6 +248,10 @@ module rv32ip #(
+     reg  [9:0]  ex_ctrl;
+     reg  [3:0]  ex_mem_ctrl;
+     reg  [1:0]  ex_wb_ctrl;
++    reg         ex_is_m;
++    reg  [2:0]  ex_m_op;
++    reg         ex_pack16;
++    reg  [31:0] ex_system;
+ 
+     reg  [31:0] mem_alu_result;
+     reg  [31:0] mem_store_data;
+@@ -290,6 +290,18 @@ module rv32ip #(
+     wire        mem_we;
+     wire        load_use;
+     wire        ex_is_load;
++    wire        id_is_m = (instr[6:0] == 7'b0110011 && instr[31:25] == 7'b0000001);
++    wire        id_pack16 = (instr[6:0] == 7'h0B && instr[31:25] == 0 && instr[14:12] == 0);
++    wire        id_system = instr[6:0] == 7'h73;
++    wire        id_csr = id_system && instr[13:12] != 0;
++    wire        id_uses_rs2 = id_pack16 || instr[6:0] == 7'h33 ||
++                              instr[6:0] == 7'h23 || instr[6:0] == 7'h63;
++    wire        m_done;
++    wire [31:0] m_result;
++    wire [31:0] csr_result, trap_target;
++    wire trap_redirect;
++    wire [31:0] ex_result = ex_is_m ? m_result : ex_pack16 ? {ex_rs2_fwd[15:0], ex_rs1_fwd[15:0]} :
++                            ex_system[13:12] != 0 ? csr_result : alu_f;
+ 
+     assign imem_instr = imemdataout;
+     assign nextpc   = pc + 32'd4;
+@@ -304,12 +316,6 @@ module rv32ip #(
+ 
+     wire stall;   // 提前声明（regfile 实例在下面）
+ 
+-    // 简化中断机制：固定向量 + 单级返回地址，不支持嵌套。
+-    // mret 使用标准编码 0x30200073，但不实现其它特权 CSR 指令。
+-    wire mret_id   = id_valid && (instr == 32'h3020_0073);
+-    wire mret_take = ce && !stall && !pcsrc && irq_active && mret_id;
+-    wire irq_take  = ce && !stall && !pcsrc && !mret_take && irq && !irq_active;
+-
+     assign ex_branch = ex_ctrl[9:7];
+     assign ex_aluctr = ex_ctrl[6:3];
+     assign ex_alubsrc = ex_ctrl[2:1];
+@@ -318,7 +324,8 @@ module rv32ip #(
+     assign mem_we      = mem_wb_ctrl[0];
+     assign mem_fwd     = mem_wb_ctrl[1] ? dmemdataout : mem_alu_result;
+     assign ex_is_load  = ex_wb_ctrl[1] && !ex_mem_ctrl[0];
+-    assign load_use    = ex_is_load && (ex_rd != 5'd0) && (ex_rd == id_rs1);
++    assign load_use    = ex_is_load && (ex_rd != 5'd0) &&
++                         ((ex_rd == id_rs1) || (id_uses_rs2 && ex_rd == id_rs2));
+ 
+     assign fwd1 = (mem_we && (mem_rd != 5'd0) && (mem_rd == ex_rs1)) ? 2'b01 :
+                   (wb_we  && (wb_rd  != 5'd0) && (wb_rd  == ex_rs1)) ? 2'b10 : 2'b00;
+@@ -340,6 +347,12 @@ module rv32ip #(
+         .F(alu_f), .Zero(alu_zero), .Less(alu_less)
+     );
+ 
++    rv32m m_unit(
++        .clk(clock), .rst(reset), .start(ce && ex_is_m),
++        .accept(ce && !stall), .op(ex_m_op),
++        .lhs(ex_rs1_fwd), .rhs(ex_rs2_fwd), .done(m_done), .result(m_result)
++    );
++
+     pl_brancher thebrancher(
+         .Branch(ex_branch), .Zero(alu_zero), .Less(alu_less),
+         .pcsrc(pcsrc), .pcbsrc(pcbsrc)
+@@ -368,31 +381,26 @@ module rv32ip #(
+         else if (ce) stall_r <= load_use;
+     end
+ 
+-    assign stall = load_use & ~stall_r;
++    // Freeze the pipeline while M is in EX. Older MEM/WB work commits
++    // once when the result is ready and the pipeline advances.
++    assign stall = (load_use && !stall_r) || (ex_is_m && !m_done);
+     assign mem_valid = ce && !stall;
+ 
++    rv32_machine_trap u_trap (
++        .clk(clock), .rst(reset), .advance(mem_valid), .branch_taken(pcsrc),
++        .timer_irq(timer_irq), .system_instr(ex_system), .rs1_data(ex_rs1_fwd),
++        .ex_pc(ex_pc), .resume_pc(id_valid ? id_pc : pc),
++        .csr_result(csr_result), .redirect(trap_redirect), .target(trap_target)
++    );
++
+     always @(posedge clock or posedge reset) begin
+         if (reset) begin
+             pc <= 32'b0;
+-        end else if (irq_take) begin
+-            pc <= IRQ_VECTOR;
+         end else if (ce && !stall) begin
+-            pc <= mret_take ? irq_mepc : (pcsrc ? branch_target : nextpc);
++            pc <= trap_redirect ? trap_target : pcsrc ? branch_target : nextpc;
+         end
+     end
+ 
+-    always @(posedge clock or posedge reset) begin
+-        if (reset) begin
+-            irq_mepc  <= 32'b0;
+-            irq_active <= 1'b0;
+-        end else if (irq_take) begin
+-            // EX/MEM 中更老的指令继续完成；ID 指令被冲刷，返回后重新执行。
+-            irq_mepc  <= id_valid ? id_pc : pc;
+-            irq_active <= 1'b1;
+-        end else if (mret_take) begin
+-            irq_active <= 1'b0;
+-        end
+-    end
+ 
+ 
+     always @(posedge clock or posedge reset) begin
+@@ -401,7 +409,7 @@ module rv32ip #(
+             instr    <= 32'b0;
+             id_valid <= 1'b0;
+         end else if (ce && !stall) begin
+-            if (pcsrc || irq_take || mret_take) begin
++            if (pcsrc || trap_redirect) begin
+                 id_pc    <= 32'b0;
+                 instr    <= 32'b0;
+                 id_valid <= 1'b0;
+@@ -425,7 +433,11 @@ module rv32ip #(
+             ex_ctrl     <= 10'b0;
+             ex_mem_ctrl <= 4'b0;
+             ex_wb_ctrl  <= 2'b0;
+-        end else if (ce && (pcsrc || irq_take || mret_take)) begin
++            ex_is_m     <= 1'b0;
++            ex_m_op     <= 3'b0;
++            ex_pack16   <= 1'b0;
++            ex_system   <= 32'b0;
++        end else if (mem_valid && (pcsrc || trap_redirect)) begin
+             ex_pc       <= 32'b0;
+             ex_imm      <= 32'b0;
+             ex_rs1_data <= 32'b0;
+@@ -436,6 +448,10 @@ module rv32ip #(
+             ex_ctrl     <= 10'b0;
+             ex_mem_ctrl <= 4'b0;
+             ex_wb_ctrl  <= 2'b0;
++            ex_is_m     <= 1'b0;
++            ex_m_op     <= 3'b0;
++            ex_pack16   <= 1'b0;
++            ex_system   <= 32'b0;
+         end else if (ce && !stall) begin
+             ex_pc       <= id_pc;
+             ex_imm      <= id_imm;
+@@ -444,9 +460,13 @@ module rv32ip #(
+             ex_rs1      <= id_rs1;
+             ex_rs2      <= id_rs2;
+             ex_rd       <= id_rd;
+-            ex_ctrl     <= id_valid ? id_ex_ctrl  : 10'b0;
+-            ex_mem_ctrl <= id_valid ? id_mem_ctrl : 4'b0;
+-            ex_wb_ctrl  <= id_valid ? id_wb_ctrl  : 2'b0;
++            ex_ctrl     <= id_ex_ctrl;
++            ex_mem_ctrl <= id_mem_ctrl;
++            ex_wb_ctrl  <= (id_pack16 || id_csr) ? 2'b01 : id_wb_ctrl;
++            ex_is_m     <= id_is_m;
++            ex_m_op     <= instr[14:12];
++            ex_pack16   <= id_pack16;
++            ex_system   <= id_system ? instr : 32'b0;
+         end
+     end
+ 
+@@ -460,7 +480,7 @@ module rv32ip #(
+         // v4 修 bug：stall 时 MEM 级也必须冻结，否则同一条 load/store 会在 MEM
+         // 执行两次（MMIO 读两次 / FIFO pop 两次 / 写字符入队两次）
+         end else if (ce && !stall) begin
+-            mem_alu_result <= alu_f;
++            mem_alu_result <= ex_result;
+             mem_store_data <= ex_rs2_fwd;
+             mem_rd         <= ex_rd;
+             mem_ctrl       <= ex_mem_ctrl;
+diff --git a/rtl/lab11_core_v4.v b/rtl/lab11_core_v4.v
+index 495dc9b..a3fbbf7 100755
+--- a/rtl/lab11_core_v4.v
++++ b/rtl/lab11_core_v4.v
+@@ -14,23 +14,40 @@
+ // 地址译码一律用 daddr[31:20]（win 提醒的别名问题）。
+ //==========================================================================
+ module lab11_core_v4 #(
+-    parameter INIT_FILE = "../sw/shell.hex"
++    parameter INIT_FILE = "sw/v4_image.hex",
++    parameter FONT_FILE = "rtl/font.hex"
+ ) (
+     input  wire clk25,
+     input  wire rst,
+     input  wire ps2_clk,
+     input  wire ps2_data,
+-    input  wire uart_txd_in,
++    input  wire uart_txd_in,      // 预留（串口下一步接）
+     output wire uart_rxd_out,
+     output wire vga_hs,
+     output wire vga_vs,
+     output wire [3:0] vga_r,
+     output wire [3:0] vga_g,
+     output wire [3:0] vga_b,
+-    output reg  [3:0] audio_note_data,
+-    output reg        audio_note_valid,
+-    output reg  [2:0] audio_volume,
+-    output reg [31:0] audio_hold_cycles
++    input  wire [15:0] sw,
++    output wire [15:0] led,
++    output wire [7:0] seven_seg,
++    output wire [7:0] an,
++    output wire [3:0] audio_note_data,
++    output wire audio_note_valid,
++    output wire [2:0] audio_volume,
++    output wire [31:0] audio_hold_cycles,
++    input wire sd_cd_n, sd_miso,
++    output wire sd_reset, sd_cs_n, sd_sck, sd_mosi,
++    output wire       storage_req,
++    output wire       storage_flash,
++    output wire       storage_write,
++    output wire [31:0] storage_addr,
++    output wire [31:0] storage_wdata,
++    output wire [3:0]  storage_mask,
++    input  wire        storage_done,
++    input  wire [31:0] storage_rdata,
++    input  wire [1:0]  storage_resp,
++    input  wire [1:0]  storage_status
+ );
+ 
+ 
+@@ -69,8 +86,7 @@ module lab11_core_v4 #(
+     reg  [11:0]   cur_color;   // 当前行颜色 RGB444（0x002+0x0C 写）
+     wire [31:0]   din;      // MMIO 写数据（提前声明，editor 例化要用）
+     wire [31:0]   dmem_dout;
+-    wire [11:0]   seg;      // MMIO 段
+-    wire [11:0]   off;      // MMIO 偏移
++    wire [31:0]   display_write_data;
+     wire [6:0]  cursor_row;
+     wire [6:0]  view_offset;
+     wire        cursor_touch;
+@@ -87,7 +103,7 @@ module lab11_core_v4 #(
+         .view_offset(view_offset),
+         .line_start_flat(line_start_flat), .line_len_flat(line_len_flat),
+         .line_color_flat(line_color_flat),
+-        .color_valid(color_wr), .color_val(din[11:0]),
++        .color_valid(color_wr), .color_val(display_write_data[11:0]),
+         .cursor_touch(cursor_touch),
+         .cursor_row(cursor_row), .cursor_col(cursor_col)
+     );
+@@ -135,7 +151,9 @@ module lab11_core_v4 #(
+     end
+ 
+     wire [11:0] pix;
+-    display u_disp (
++    wire [11:0] gfx_pix;
++    wire gfx_en, gfx_overlay;
++    display #(.FONT_FILE(FONT_FILE)) u_disp (
+         .clk(clk25), .rst(rst),
+         .h_addr(h_addr), .v_addr(v_addr), .vga_valid(vga_valid),
+         .hs_raw(hs_raw), .vs_raw(vs_raw),
+@@ -146,6 +164,7 @@ module lab11_core_v4 #(
+         .cursor_row(cursor_row), .cursor_col(cursor_col),
+         .blink(blink_1hz),
+         .ddata(ddata_disp), .daddr(daddr_disp),
++        .gfx_pix(gfx_pix), .gfx_en(gfx_en), .gfx_or(gfx_overlay),
+         .pix(pix), .hsync(vga_hs), .vsync(vga_vs)
+     );
+ 
+@@ -178,57 +197,20 @@ module lab11_core_v4 #(
+     wire        dwe;
+     wire        dmemre;
+     wire        stall_cpu;
+-    wire        timer_irq;
+-    // MMIO 单拍触发：dwe/dmemre 取上升沿（CPU 可能给两拍）
+-    reg dwe_d, dmemre_d;
+-    always @(posedge clk25) begin
+-        if (rst) begin dwe_d <= 1'b0; dmemre_d <= 1'b0; end
+-        else begin dwe_d <= dwe; dmemre_d <= dmemre; end
+-    end
+-    // 用 ce 而非上升沿：连续两条 store 之间 dwe 不回 0，边沿会漏
+-    // 同一条 store 的两拍只有一拍 ce=1 ⇒ 恰好触发一次
+-    wire backpress;
+-    wire disp_store;
+-    wire app_wr;
+-    wire cpu_ce = ~backpress;
+-    reg  cpu_ce_d;              // 上一拍 ce（打断组合环：ce -> dwe_p -> disp_store -> backpress -> ce）
+-    always @(posedge clk25) cpu_ce_d <= cpu_ce;
+-    wire dwe_p  = dwe & cpu_ce_d & ~stall_cpu;
+-
+-    // 破坏性读去重：同一条 load 在 MEM 停两拍时地址不变 ⇒ 只触发一次
+-    reg [31:0] last_rd_addr;
+-    reg        last_rd_valid;
+-    wire new_read = dmemre && (!last_rd_valid || (daddr != last_rd_addr));
+-    always @(posedge clk25) begin
+-        if (rst) begin
+-            last_rd_addr  <= 32'd0;
+-            last_rd_valid <= 1'b0;
+-        end else begin
+-            last_rd_addr  <= daddr;
+-            last_rd_valid <= dmemre;
+-        end
+-    end
++    wire app_wr, axi_wait, axi_done;
++    wire cpu_ce = !axi_wait;
+     wire [31:0] ram_dout;
+-
+-    //==================================================================
+-    // UART（MMIO 0x005）：8O1 115200，TX/RX 各 16 深 FIFO
+-    //==================================================================
+-    wire is_uart = (seg == 12'h005);
+-    wire is_audio = (seg == 12'h006);
+-    wire audio_wr = is_audio && dwe_p && !stall_cpu;
+-
+-    // ---- 串口镜像：显示写（0x002+0）同时推 UART TX ----
++    wire mirror_update, uart_write, uart_reset_write, uart_rx_rd;
++    wire [7:0] uart_write_data;
+     reg mirror_en;
++
+     always @(posedge clk25) begin
+         if (rst) mirror_en <= 1'b1;
+-        else if ((daddr[31:20] == 12'h002) && dwe_p && !stall_cpu && (daddr[11:0] == 12'h010))
+-            mirror_en <= din[0];
++        else if (mirror_update) mirror_en <= display_write_data[0];
+     end
+-    wire uart_mirror = mirror_en && (daddr[31:20] == 12'h002) && dwe_p
+-                     && !stall_cpu && (daddr[11:0] == 12'h000);
+-
+-    // ---- TX ----
+-    wire        uart_tx_wr  = (is_uart && dwe_p && !stall_cpu && (off == 12'h008)) || uart_mirror;
++    wire uart_mirror = mirror_en && app_wr;
++    wire uart_tx_wr = uart_write || uart_mirror;
++    wire [7:0] uart_tx_data = uart_mirror ? display_write_data[7:0] : uart_write_data;
+     wire        uart_tx_pop;
+     wire [7:0]  uart_tx_head;
+     wire        uart_tx_empty, uart_tx_full;
+@@ -238,7 +220,7 @@ module lab11_core_v4 #(
+ 
+     uart_fifo u_txfifo (
+         .clk(clk25), .rst(rst),
+-        .wr_en(uart_tx_wr), .wr_data(din[7:0]),
++        .wr_en(uart_tx_wr), .wr_data(uart_tx_data),
+         .rd_en(uart_tx_pop), .rd_data(uart_tx_head),
+         .is_empty(uart_tx_empty), .is_full(uart_tx_full)
+     );
+@@ -267,7 +249,6 @@ module lab11_core_v4 #(
+     // ---- RX ----
+     wire [7:0]  uart_rx_head;
+     wire        uart_rx_empty, uart_rx_full;
+-    wire        uart_rx_rd = is_uart && dmemre && mem_valid && (off == 12'h000) && !uart_rx_empty;
+     wire [7:0]  uart_rx_data;
+     wire        uart_rx_valid;
+     reg         uart_rx_ovf;
+@@ -288,46 +269,17 @@ module lab11_core_v4 #(
+         else if (uart_rx_rd)                   uart_rx_ovf <= 1'b0;
+     end
+ 
+-    // ---- cpureset ----
++    // The reset write must receive its AXI B response and retire first.
+     reg uart_cpureset;
+     always @(posedge clk25) begin
+         if (rst) uart_cpureset <= 1'b0;
+-        else     uart_cpureset <= is_uart && dwe_p && !stall_cpu && (off == 12'h010) && din[0];
++        else uart_cpureset <= uart_reset_write && dwe && axi_done && mem_valid;
+     end
+     wire cpu_rst = rst | uart_cpureset;
++    wire timer_irq;
+ 
+-    //==================================================================
+-    // 音频 MMIO（0x006）：键位映射完全由软件决定
+-    //   +0x00 写：bit3=发声，bit2:0=音符编号；每次写入都产生触发脉冲
+-    //   +0x04 读写：音量 0..4
+-    //   +0x08 读写：自动持续的 25 MHz 时钟拍数，0=持续发声
+-    //==================================================================
+-    always @(posedge clk25) begin
+-        if (rst) begin
+-            audio_note_data   <= 4'd0;
+-            audio_note_valid  <= 1'b0;
+-            audio_volume      <= 3'd2;
+-            audio_hold_cycles <= 32'd6_250_000;
+-        end else if (uart_cpureset) begin
+-            audio_note_data   <= 4'd0;
+-            audio_note_valid  <= 1'b1; // CPU 软复位时立即停止当前音符
+-            audio_volume      <= 3'd2;
+-            audio_hold_cycles <= 32'd6_250_000;
+-        end else begin
+-            audio_note_valid <= 1'b0;
+-            if (audio_wr && (off == 12'h000)) begin
+-                audio_note_data  <= din[3:0];
+-                audio_note_valid <= 1'b1;
+-            end
+-            if (audio_wr && (off == 12'h004))
+-                audio_volume <= (din[2:0] > 3'd4) ? 3'd4 : din[2:0];
+-            if (audio_wr && (off == 12'h008))
+-                audio_hold_cycles <= din;
+-        end
+-    end
+-
+-    rv32ip #(.IRQ_VECTOR(32'h0000_1FC0)) u_cpu (
+-        .clock(clk25), .reset(cpu_rst), .ce(cpu_ce), .irq(timer_irq),
++    rv32ip u_cpu (
++        .clock(clk25), .reset(cpu_rst), .ce(cpu_ce), .timer_irq(timer_irq),
+         .imemaddr(iaddr), .imemdataout(idata), .imemclk(),
+         .dmemaddr(daddr), .dmemdataout(dmem_dout), .dmemdatain(din),
+         .dmemrdclk(), .dmemwrclk(), .dmemop(dmemop), .dmemwe(dwe),
+@@ -336,135 +288,177 @@ module lab11_core_v4 #(
+ 
+     wire mem_clk = ~clk25;
+ 
+-    // 25MHz 定时器：0x00400000 读 32 位周期计数（回绕 171 秒）
+-    reg [31:0] timer_cnt;
+-    always @(posedge clk25) begin
+-        if (rst) timer_cnt <= 32'd0;
+-        else     timer_cnt <= timer_cnt + 32'd1;
+-    end
++    localparam LED_ADDR = 32'h00A0_0000, SEG_ADDR = 32'h0070_0000,
++               SW_ADDR  = 32'h0080_0000, STORAGE_STATUS_ADDR = 32'h0080_0004;
++    wire is_ram = (daddr[31:20] == 12'h000 || daddr[31:20] == 12'h001);
++    wire axi_req = !is_ram && (dwe || dmemre);
++    assign axi_wait = axi_req && !axi_done;
++
++    wire [3:0] store_mask = (dmemop == 3'b000) ? (4'b0001 << daddr[1:0]) :
++                            (dmemop == 3'b001) ? (daddr[1] ? 4'b1100 : 4'b0011) :
++                                                 4'b1111;
++    wire [31:0] axi_store = (dmemop == 3'b000) ? {4{din[7:0]}} :
++                            (dmemop == 3'b001) ? {2{din[15:0]}} : din;
++    wire [31:0] axi_read_word;
++    wire [7:0] axi_byte = axi_read_word[8*daddr[1:0] +: 8];
++    wire [15:0] axi_half = daddr[1] ? axi_read_word[31:16] : axi_read_word[15:0];
++    wire [31:0] axi_load = (dmemop == 3'b000) ? {{24{axi_byte[7]}}, axi_byte} :
++                           (dmemop == 3'b001) ? {{16{axi_half[15]}}, axi_half} :
++                           (dmemop == 3'b100) ? {24'd0, axi_byte} :
++                           (dmemop == 3'b101) ? {16'd0, axi_half} : axi_read_word;
++
++    localparam VGA_DEV = 0, KB_DEV = 1, TIMER_DEV = 2, UART_DEV = 3,
++               BOARD_DEV = 4, DDR_DEV = 5, FLASH_DEV = 6, AUDIO_DEV = 7,
++               GFX_DEV = 8, SD_DEV = 9, DEVICE_COUNT = 10;
++    wire [DEVICE_COUNT-1:0] dev_wp, dev_rp, dev_wc, dev_rc, dev_wready, dev_rready;
++    wire [DEVICE_COUNT*32-1:0] dev_wa, dev_wd, dev_ra, dev_rd;
++    wire [DEVICE_COUNT*4-1:0] dev_ws;
++    wire [DEVICE_COUNT*2-1:0] dev_wrsp, dev_rrsp;
++
++    soc_axi_bus #(.DEVICE_COUNT(DEVICE_COUNT)) u_bus (
++        .clk(clk25), .rst(cpu_rst), .req(axi_req), .req_write(dwe),
++        .req_addr({daddr[31:2], 2'b00}), .req_data(axi_store), .req_strb(store_mask),
++        .retire(mem_valid), .done(axi_done), .read_data(axi_read_word),
++        .wr_pending(dev_wp), .rd_pending(dev_rp), .wr_commit(dev_wc), .rd_commit(dev_rc),
++        .wr_addr(dev_wa), .wr_data(dev_wd), .wr_mask(dev_ws),
++        .rd_addr(dev_ra), .rd_data(dev_rd), .wr_complete(dev_wready),
++        .rd_complete(dev_rready), .wr_response(dev_wrsp), .rd_response(dev_rrsp)
++    );
+ 
+-    // uptime 秒（0x004+0x04）：25MHz 分频到 1 秒，136 年回绕
+-    reg [24:0] sec_div;
+-    reg [31:0] uptime_cnt;
++    // VGA register slave. A full character FIFO delays the B response.
++    wire [11:0] vga_w_off = dev_wa[32*VGA_DEV +: 12];
++    wire vga_char_store = (vga_w_off == 12'h000);
++    wire vga_low_byte = dev_ws[4*VGA_DEV];
++    assign dev_wready[VGA_DEV] = !vga_char_store || !vga_low_byte || !app_full;
++    assign dev_rready[VGA_DEV] = 1'b1;
++    assign dev_rd[32*VGA_DEV +: 32] = 32'd0;
++    assign dev_wrsp[2*VGA_DEV +: 2] = 2'b00;
++    assign dev_rrsp[2*VGA_DEV +: 2] = 2'b00;
++    assign display_write_data = dev_wd[32*VGA_DEV +: 32];
++    assign app_wr = dev_wc[VGA_DEV] && vga_char_store && vga_low_byte;
++    assign clear_req = dev_wc[VGA_DEV] && vga_w_off == 12'h008 && vga_low_byte && display_write_data[0];
++    assign mirror_update = dev_wc[VGA_DEV] && vga_w_off == 12'h010 && vga_low_byte;
++    // Capture color only after both bytes of RGB444 were written.
++    assign color_wr = dev_wc[VGA_DEV] && vga_w_off == 12'h00C && (&dev_ws[4*VGA_DEV +: 2]);
+     always @(posedge clk25) begin
+-        if (rst) begin
+-            sec_div    <= 25'd0;
+-            uptime_cnt <= 32'd0;
+-        end else if (sec_div == 25'd24_999_999) begin
+-            sec_div    <= 25'd0;
+-            uptime_cnt <= uptime_cnt + 32'd1;
+-        end else begin
+-            sec_div <= sec_div + 25'd1;
+-        end
++        if (rst) cur_color <= 12'hFFF;
++        else if (color_wr) cur_color <= display_write_data[11:0];
+     end
+ 
+-    assign seg = daddr[31:20];
+-    assign off = daddr[11:0];
+-    wire is_ram  = (seg == 12'h000) || (seg == 12'h001);
+-    wire is_disp = (seg == 12'h002);
+-    wire is_kb   = (seg == 12'h003);
+-    assign kb_clear = is_kb && dwe_p && !stall_cpu && (off == 12'h01C);   // 清空键盘 FIFO
+-    wire is_timer= (seg == 12'h004);
+-
+-    //==================================================================
+-    // 简单定时中断（25 MHz 时钟域）
+-    //   +0x08 周期拍数（非零）
+-    //   +0x0C 控制：bit0=使能，bit1=周期模式
+-    //   +0x10 挂起：读 bit0；写 1 清除
+-    //==================================================================
+-    reg [31:0] irq_period;
+-    reg [31:0] irq_countdown;
+-    reg        irq_enable;
+-    reg        irq_periodic;
+-    reg        irq_pending;
+-    wire       timer_wr = is_timer && dwe_p && !stall_cpu;
+-
+-    assign timer_irq = irq_pending;
++    // Keyboard slave. One FCFS FIFO pop per accepted register read.
++    wire [11:0] kb_r_off = dev_ra[32*KB_DEV +: 12];
++    assign dev_wready[KB_DEV] = 1'b1;
++    assign dev_rready[KB_DEV] = 1'b1;
++    assign dev_wrsp[2*KB_DEV +: 2] = 2'b00;
++    assign dev_rrsp[2*KB_DEV +: 2] = 2'b00;
++    assign dev_rd[32*KB_DEV +: 32] = (kb_r_off == 12'h004) ? {31'd0, !kb_empty} :
++        (kb_r_off == 12'h000 && !kb_empty) ? {24'd0, kb_data} : 32'd0;
++    assign kb_rd = dev_rc[KB_DEV] && kb_r_off == 12'h000 && !kb_empty;
++    assign kb_clear = dev_wc[KB_DEV] && dev_wa[32*KB_DEV +: 12] == 12'h01C &&
++                      dev_ws[4*KB_DEV] && dev_wd[32*KB_DEV];
++
++    assign dev_wready[TIMER_DEV] = 1'b1;
++    assign dev_rready[TIMER_DEV] = 1'b1;
++    assign dev_wrsp[2*TIMER_DEV +: 2] = 2'b00;
++    assign dev_rrsp[2*TIMER_DEV +: 2] = 2'b00;
++    timer_regs u_timer (
++        .clk(clk25), .rst(rst), .irq_reset(cpu_rst), .irq(timer_irq),
++        .write_en(dev_wc[TIMER_DEV]), .write_offset(dev_wa[32*TIMER_DEV +: 12]),
++        .write_mask(dev_ws[4*TIMER_DEV +: 4]), .write_data(dev_wd[32*TIMER_DEV +: 32]),
++        .read_offset(dev_ra[32*TIMER_DEV +: 12]), .read_data(dev_rd[32*TIMER_DEV +: 32])
++    );
+ 
+-    always @(posedge clk25) begin
+-        if (rst) begin
+-            irq_period    <= 32'd25_000_000;
+-            irq_countdown <= 32'd25_000_000;
+-            irq_enable    <= 1'b0;
+-            irq_periodic  <= 1'b0;
+-            irq_pending   <= 1'b0;
+-        end else begin
+-            if (timer_wr && (off == 12'h008) && (din != 32'd0)) begin
+-                irq_period <= din;
+-                if (!irq_enable)
+-                    irq_countdown <= din;
+-            end
++    assign dev_wready[AUDIO_DEV] = 1'b1;
++    assign dev_rready[AUDIO_DEV] = 1'b1;
++    assign dev_wrsp[2*AUDIO_DEV +: 2] = 2'b00;
++    assign dev_rrsp[2*AUDIO_DEV +: 2] = 2'b00;
++    piano_regs u_piano_regs (
++        .clk(clk25), .rst(cpu_rst), .write_en(dev_wc[AUDIO_DEV]),
++        .write_offset(dev_wa[32*AUDIO_DEV +: 12]), .write_mask(dev_ws[4*AUDIO_DEV +: 4]),
++        .write_data(dev_wd[32*AUDIO_DEV +: 32]), .read_offset(dev_ra[32*AUDIO_DEV +: 12]),
++        .read_data(dev_rd[32*AUDIO_DEV +: 32]), .note(audio_note_data),
++        .note_valid(audio_note_valid), .volume(audio_volume), .hold_cycles(audio_hold_cycles)
++    );
+ 
+-            if (timer_wr && (off == 12'h00C)) begin
+-                irq_enable    <= din[0];
+-                irq_periodic  <= din[1];
+-                irq_countdown <= irq_period;
+-                if (!din[0])
+-                    irq_pending <= 1'b0;
+-            end else if (irq_enable) begin
+-                if (irq_countdown <= 32'd1) begin
+-                    irq_pending <= 1'b1;
+-                    if (irq_periodic)
+-                        irq_countdown <= irq_period;
+-                    else
+-                        irq_enable <= 1'b0;
+-                end else begin
+-                    irq_countdown <= irq_countdown - 32'd1;
+-                end
+-            end
++    assign dev_wready[GFX_DEV] = 1'b1;
++    assign dev_rready[GFX_DEV] = 1'b1;
++    assign dev_wrsp[2*GFX_DEV +: 2] = 2'b00;
++    assign dev_rrsp[2*GFX_DEV +: 2] = 2'b00;
++    gfx_regs u_gfx (
++        .clk(clk25), .rst(cpu_rst), .write_en(dev_wc[GFX_DEV]),
++        .write_offset(dev_wa[32*GFX_DEV +: 12]), .write_mask(dev_ws[4*GFX_DEV +: 4]),
++        .write_data(dev_wd[32*GFX_DEV +: 32]), .read_offset(dev_ra[32*GFX_DEV +: 12]),
++        .read_data(dev_rd[32*GFX_DEV +: 32]), .h_addr(h_addr), .v_addr(v_addr),
++        .active(vga_valid), .pixel(gfx_pix), .enabled(gfx_en), .overlay(gfx_overlay)
++    );
+ 
+-            if (timer_wr && (off == 12'h010) && din[0])
+-                irq_pending <= 1'b0;
+-        end
+-    end
+-    assign color_wr = is_disp && dwe_p && (off == 12'h00C);   // 写行颜色（0..7）
+-    always @(posedge clk25) begin
+-        if (rst)            cur_color <= 12'hFFF;
+-        else if (color_wr)  cur_color <= din[11:0];
+-    end
++    assign dev_rready[SD_DEV] = 1'b1;
++    assign dev_wrsp[2*SD_DEV +: 2] = 2'b00;
++    assign dev_rrsp[2*SD_DEV +: 2] = 2'b00;
++    sd_spi_regs u_sd (
++        .clk(clk25), .rst(cpu_rst), .write_en(dev_wc[SD_DEV]),
++        .write_offset(dev_wa[32*SD_DEV +: 12]), .write_mask(dev_ws[4*SD_DEV +: 4]),
++        .write_data(dev_wd[32*SD_DEV +: 32]), .write_ready(dev_wready[SD_DEV]),
++        .read_offset(dev_ra[32*SD_DEV +: 12]), .read_data(dev_rd[32*SD_DEV +: 32]),
++        .card_detect_n(sd_cd_n), .miso(sd_miso),
++        .reset_pin(sd_reset), .cs_n(sd_cs_n), .sck(sd_sck), .mosi(sd_mosi)
++    );
++
++    wire [11:0] uart_w_off = dev_wa[32*UART_DEV +: 12];
++    wire [11:0] uart_r_off = dev_ra[32*UART_DEV +: 12];
++    assign dev_wready[UART_DEV] = (uart_w_off != 12'h008) || !dev_ws[4*UART_DEV] || !uart_tx_full;
++    assign dev_rready[UART_DEV] = 1'b1;
++    assign dev_wrsp[2*UART_DEV +: 2] = 2'b00;
++    assign dev_rrsp[2*UART_DEV +: 2] = 2'b00;
++    assign dev_rd[32*UART_DEV +: 32] = (uart_r_off == 12'h000) ? {24'd0, uart_rx_head} :
++        (uart_r_off == 12'h004) ? {31'd0, !uart_rx_empty} :
++        (uart_r_off == 12'h00C) ? {30'd0, uart_rx_ovf, uart_tx_full} : 32'd0;
++    assign uart_rx_rd = dev_rc[UART_DEV] && uart_r_off == 12'h000 && !uart_rx_empty;
++    assign uart_write = dev_wc[UART_DEV] && uart_w_off == 12'h008 && dev_ws[4*UART_DEV];
++    assign uart_write_data = dev_wd[32*UART_DEV +: 8];
++    assign uart_reset_write = daddr == 32'h0050_0010 && din[0];
++
++    wire board_led_write = dev_wa[32*BOARD_DEV +: 32] == LED_ADDR;
++    wire board_seg_write = dev_wa[32*BOARD_DEV +: 32] == SEG_ADDR;
++    wire [31:0] board_read_addr = dev_ra[32*BOARD_DEV +: 32];
++    wire [15:0] sw_value;
++    assign dev_wready[BOARD_DEV] = 1'b1;
++    assign dev_rready[BOARD_DEV] = 1'b1;
++    assign dev_wrsp[2*BOARD_DEV +: 2] = (board_led_write || board_seg_write) ? 2'b00 : 2'b11;
++    assign dev_rrsp[2*BOARD_DEV +: 2] = (board_read_addr == SW_ADDR ||
++                                        board_read_addr == STORAGE_STATUS_ADDR) ? 2'b00 : 2'b11;
++    assign dev_rd[32*BOARD_DEV +: 32] = (board_read_addr == SW_ADDR) ? {16'd0, sw_value} :
++        (board_read_addr == STORAGE_STATUS_ADDR) ? {30'd0, storage_status} : 32'd0;
++    board_io u_board_io (
++        .clk(clk25), .rst(rst), .wdata(dev_wd[32*BOARD_DEV +: 32]),
++        .led_we((dev_wc[BOARD_DEV] && board_led_write) ? dev_ws[4*BOARD_DEV +: 2] : 2'b00),
++        .seg_we((dev_wc[BOARD_DEV] && board_seg_write) ? dev_ws[4*BOARD_DEV +: 4] : 4'b0000),
++        .sw_value(sw_value), .sw(sw), .led(led), .seg(seven_seg), .an(an)
++    );
+ 
+-    // MMIO 副作用只在「非 stall 拍」触发：同一指令在 MEM 停两拍时只有一拍 stall=0，
+-    // 背靠背指令各自都有 stall=0 拍 => 恰好区分（详见 README 不变量）
+-    wire [7:0] app_byte = din >> (8 * daddr[1:0]);
+-    assign disp_store = is_disp && dwe_p && !stall_cpu && (off == 12'h000);
+-    // 只按 app_fifo 回压：uart_fifo 已扩到 512（与 app_fifo 对齐），
+-    // 若再按 uart_tx_full 回压，ce=0 时 ce_d 仍为 1 ⇒ dwe_p 重复 ⇒ 串口出现 00
+-    assign backpress  = disp_store && app_full;
+-    assign app_wr     = disp_store && !app_full;
+-    assign clear_req = is_disp && dwe_p && (off == 12'h008) && din[0];
+-
+-    // 键盘弹键：用 CPU 的 dmemre（真正的 load）单拍触发，不再用「地址段+非写」误判
+-    // 只在 stall=0 的拍 pop：同一 load 的两拍里只有一拍 stall=0，
+-    // 而背靠背的两条 load 各自都有 stall=0 拍 => 正好区分
+-    wire kb_pop = is_kb && dmemre && mem_valid && (off == 12'h000) && !kb_empty;
+-    assign kb_rd = kb_pop;
+-
+-    // MMIO 读必须和 RAM 同深（RAM 是 ~clk 同步读 1 拍），否则 CPU 采到的
+-    // 是上一个周期的数据 —— 这正是 shell 读键盘读不到内容的原因。
+-    wire [9:0] app_free;
+-    // MMIO 读：组合直通（配合上面的沿去重，同一拍数据有效且只 pop 一次）
+-    wire [31:0] mmio_comb = is_kb ? ((off == 12'h004) ? {31'd0, !kb_empty}
+-                                                     : {24'd0, kb_data})
+-                                 : 32'd0;
+-    assign dmem_dout = is_kb   ? mmio_comb
+-                     : is_timer ? ((off == 12'h004) ? uptime_cnt :
+-                                   (off == 12'h008) ? irq_period :
+-                                   (off == 12'h00C) ? {30'd0, irq_periodic, irq_enable} :
+-                                   (off == 12'h010) ? {31'd0, irq_pending} : timer_cnt)
+-                     : is_uart ? ((off == 12'h000) ? {24'd0, uart_rx_head} :
+-                                  (off == 12'h004) ? {31'd0, !uart_rx_empty} :
+-                                  (off == 12'h00C) ? {30'd0, uart_rx_ovf, uart_tx_full} :
+-                                  32'd0)
+-                     : is_audio ? ((off == 12'h000) ? {28'd0, audio_note_data} :
+-                                   (off == 12'h004) ? {29'd0, audio_volume} :
+-                                   (off == 12'h008) ? audio_hold_cycles : 32'd0)
+-                     : (is_ram ? ram_dout : 32'd0);
++    // CPU master has one outstanding request; DDR and Flash are separate AXI slaves.
++    wire ddr_request = dev_wp[DDR_DEV] || dev_rp[DDR_DEV];
++    assign storage_req = ddr_request || dev_rp[FLASH_DEV];
++    assign storage_flash = !ddr_request;
++    assign storage_write = dev_wp[DDR_DEV];
++    assign storage_addr = dev_wp[DDR_DEV] ? dev_wa[32*DDR_DEV +: 32] :
++        ddr_request ? dev_ra[32*DDR_DEV +: 32] : dev_ra[32*FLASH_DEV +: 32];
++    assign storage_wdata = dev_wd[32*DDR_DEV +: 32];
++    assign storage_mask = dev_ws[4*DDR_DEV +: 4];
++    assign dev_wready[DDR_DEV] = !storage_flash && storage_done;
++    assign dev_rready[DDR_DEV] = !storage_flash && !storage_write && storage_done;
++    assign dev_rready[FLASH_DEV] = storage_flash && storage_done;
++    assign dev_wready[FLASH_DEV] = 1'b1;
++    assign dev_wrsp[2*DDR_DEV +: 2] = storage_resp;
++    assign dev_rrsp[2*DDR_DEV +: 2] = storage_resp;
++    assign dev_wrsp[2*FLASH_DEV +: 2] = 2'b10;  // Flash window is read-only.
++    assign dev_rrsp[2*FLASH_DEV +: 2] = storage_resp;
++    assign dev_rd[32*DDR_DEV +: 32] = storage_rdata;
++    assign dev_rd[32*FLASH_DEV +: 32] = storage_rdata;
++    assign dmem_dout = is_ram ? ram_dout : axi_load;
+ 
+     // 数据写：字节使能 + 只写 RAM 段
+-    wire [3:0] st_we = dwe ? ((dmemop == 3'b000) ? (4'b0001 << daddr[1:0]) :
+-                              (dmemop == 3'b001) ? (daddr[1] ? 4'b1100 : 4'b0011) :
+-                                                  4'b1111) : 4'b0000;
+-    wire [3:0] web = st_we & {4{is_ram}};
++    wire [3:0] web = (dwe && mem_valid && is_ram) ? store_mask : 4'b0000;
+ 
+     unified_ram #(.INIT_FILE(INIT_FILE)) u_ram (
+         .clka(mem_clk), .addra(iaddr[15:2]), .douta(idata),
+@@ -477,9 +471,9 @@ module lab11_core_v4 #(
+     // CPU 写字符 FIFO（CPU 快、editor 慢，必须缓冲）
+     app_fifo u_appfifo (
+         .clk(clk25), .rst(rst),
+-        .wr_en(app_wr), .wr_data({cur_color, din[7:0]}),
++        .wr_en(app_wr), .wr_data({cur_color, display_write_data[7:0]}),
+         .rd_en(app_pop), .rd_data(app_char),
+-        .valid(app_valid), .full(app_full), .free(app_free)
++        .valid(app_valid), .full(app_full), .free()
+     );
+ 
+ endmodule
+diff --git a/tests/piano_load_tb.v b/tests/piano_load_tb.v
+index 0eb67de..61ee19d 100644
+--- a/tests/piano_load_tb.v
++++ b/tests/piano_load_tb.v
+@@ -1,7 +1,5 @@
+ `timescale 1ns/1ps
+-// Run from rtl/:
+-// iverilog -g2012 -s piano_load_tb -o /tmp/piano_load_tb ../tests/piano_load_tb.v *.v
+-// vvp /tmp/piano_load_tb
++// Run from the project root with sim/check.sh.
+ // UART uses real serial frames at a faster simulation-only baud rate.
+ // Keyboard events enter at the decoded PS/2 boundary, before the hardware FIFO.
+ module piano_load_tb;
+@@ -20,11 +18,13 @@ module piano_load_tb;
+     wire [7:0] received;
+     wire received_valid;
+ 
+-    lab11_core_v4 #(.INIT_FILE("../sw/v4_image.hex")) dut (
++    lab11_core_v4 #(.INIT_FILE("sw/v4_image.hex")) dut (
+         .clk25(clk), .rst(rst), .ps2_clk(1'b1), .ps2_data(1'b1),
+         .uart_txd_in(rx), .uart_rxd_out(tx),
+         .audio_note_data(note), .audio_note_valid(valid),
+-        .audio_volume(volume), .audio_hold_cycles(hold_cycles)
++        .audio_volume(volume), .audio_hold_cycles(hold_cycles),
++        .sw(16'd0), .sd_cd_n(1'b1), .sd_miso(1'b1),
++        .storage_done(1'b0), .storage_rdata(32'd0), .storage_resp(2'd0), .storage_status(2'd0)
+     );
+     defparam dut.u_rx.CLKS_PER_BIT = BIT_CYCLES;
+     defparam dut.u_tx.CLKS_PER_BIT = BIT_CYCLES;
+@@ -40,9 +40,9 @@ module piano_load_tb;
+             if (received == "G") starts = starts + 1;
+         end
+         if (!rst && valid && note[3]) triggers = triggers + 1;
+-        if (!rst && dut.disp_store) begin
+-            display_tail = {display_tail[247:0], dut.din[7:0]};
+-            if (dut.din[7:0] == ">") prompts = prompts + 1;
++        if (!rst && dut.app_wr) begin
++            display_tail = {display_tail[247:0], dut.display_write_data[7:0]};
++            if (dut.display_write_data[7:0] == ">") prompts = prompts + 1;
+             if (display_tail[23:0] == 24'h34320d) saw_42 = 1;
+         end
+     end
+@@ -93,7 +93,7 @@ module piano_load_tb;
+ 
+     initial begin
+         // The app is read only by this test's host sender, never preloaded into DUT RAM.
+-        $readmemh("../sw/piano.hex", app_image);
++        $readmemh("sw/piano.hex", app_image);
+         for (i = 2048; i < 14336; i = i + 1)
+             if (^app_image[i] !== 1'bx) words = words + 1;
+         if (words == 0) $fatal(1, "missing app image");
