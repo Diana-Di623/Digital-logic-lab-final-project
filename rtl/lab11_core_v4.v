@@ -30,7 +30,12 @@ module lab11_core_v4 #(
     output reg  [3:0] audio_note_data,
     output reg        audio_note_valid,
     output reg  [2:0] audio_volume,
-    output reg [31:0] audio_hold_cycles
+    output reg [31:0] audio_hold_cycles,
+    input wire sd_cd,
+    input wire sd_dat0,
+    output wire sd_sck,
+    output wire sd_cmd,
+    output wire sd_dat3
 );
 
 
@@ -215,7 +220,42 @@ module lab11_core_v4 #(
     //==================================================================
     wire is_uart = (seg == 12'h005);
     wire is_audio = (seg == 12'h006);
+    wire is_sd = (seg == 12'h007);
     wire audio_wr = is_audio && dwe_p && !stall_cpu;
+    wire sd_wr = is_sd && dwe_p && !stall_cpu;
+    reg sd_selected;
+    reg [7:0] sd_divider;
+    reg [7:0] sd_tx;
+    reg sd_start;
+    wire [7:0] sd_rx;
+    wire sd_busy, sd_done;
+    assign sd_dat3 = ~sd_selected;
+    sd_spi u_sd_spi (
+        .clk(clk25), .rst(rst), .start(sd_start), .tx_data(sd_tx),
+        .divider(sd_divider), .miso(sd_dat0), .sck(sd_sck),
+        .mosi(sd_cmd), .rx_data(sd_rx), .busy(sd_busy), .done(sd_done)
+    );
+    always @(posedge clk25) begin
+        if (rst) begin
+            sd_selected <= 1'b0;
+            sd_divider <= 8'd31; // 390.625 kHz: safe initialization speed
+            sd_tx <= 8'hff;
+            sd_start <= 1'b0;
+        end else begin
+            sd_start <= 1'b0;
+            if (sd_wr) begin
+                case (off)
+                    12'h000: sd_selected <= din[0];
+                    12'h004: sd_divider <= din[7:0];
+                    12'h008: if (!sd_busy && !sd_start) begin
+                        sd_tx <= din[7:0];
+                        sd_start <= 1'b1;
+                    end
+                    default: ;
+                endcase
+            end
+        end
+    end
 
     // ---- 串口镜像：显示写（0x002+0）同时推 UART TX ----
     reg mirror_en;
@@ -458,6 +498,10 @@ module lab11_core_v4 #(
                      : is_audio ? ((off == 12'h000) ? {28'd0, audio_note_data} :
                                    (off == 12'h004) ? {29'd0, audio_volume} :
                                    (off == 12'h008) ? audio_hold_cycles : 32'd0)
+                     : is_sd ? ((off == 12'h000) ? {31'd0, sd_selected} :
+                                (off == 12'h004) ? {24'd0, sd_divider} :
+                                (off == 12'h008) ? {24'd0, sd_rx} :
+                                (off == 12'h00c) ? {29'd0, sd_cd, sd_done, sd_busy} : 32'd0)
                      : (is_ram ? ram_dout : 32'd0);
 
     // 数据写：字节使能 + 只写 RAM 段

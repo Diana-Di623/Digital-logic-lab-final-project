@@ -26,8 +26,17 @@ module lab12_top (
     output wire        vga_hs,
     output wire        vga_vs,
     output wire        aud_pwm,
-    output wire        aud_sd
+    output wire        aud_sd,
+    output wire        sd_reset,
+    input  wire        sd_cd,
+    output wire        sd_sck,
+    output wire        sd_cmd,
+    input  wire        sd_dat0,
+    output wire        sd_dat3
 );
+
+    // Nexys A7 card power is enabled by driving SD_RESET low.
+    assign sd_reset = 1'b0;
 
     localparam INIT_FILE =
         "../sw/v4_image.hex";
@@ -108,7 +117,12 @@ module lab12_top (
         .audio_note_data(audio_note_data),
         .audio_note_valid(audio_note_valid),
         .audio_volume (audio_volume),
-        .audio_hold_cycles(audio_hold_cycles)
+        .audio_hold_cycles(audio_hold_cycles),
+        .sd_cd        (sd_cd),
+        .sd_dat0      (sd_dat0),
+        .sd_sck       (sd_sck),
+        .sd_cmd       (sd_cmd),
+        .sd_dat3      (sd_dat3)
     );
 
     // CPU 通过 0x006 MMIO 写音符编号；音频硬件不识别键盘或 ASCII。

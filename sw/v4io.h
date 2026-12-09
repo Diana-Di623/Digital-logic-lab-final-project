@@ -23,6 +23,10 @@
 #define AUDIO_NOTE (*(volatile unsigned int *)0x00600000u)   /* bit3 发声，bit2:0 音符 */
 #define AUDIO_VOLUME (*(volatile unsigned int *)0x00600004u) /* 音量 0..4 */
 #define AUDIO_HOLD (*(volatile unsigned int *)0x00600008u)   /* 持续 25MHz 拍数，0=保持 */
+#define SD_CTRL    (*(volatile unsigned int *)0x00700000u)   /* bit0: CS asserted */
+#define SD_DIV     (*(volatile unsigned int *)0x00700004u)   /* SCK half-period minus 1 */
+#define SD_DATA    (*(volatile unsigned int *)0x00700008u)   /* write TX byte/read last RX */
+#define SD_STATUS  (*(volatile unsigned int *)0x0070000Cu)   /* bit0 busy, bit1 done, bit2 raw CD */
 
 #define CR 0x0D
 
