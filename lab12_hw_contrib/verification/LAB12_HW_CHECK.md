@@ -49,3 +49,10 @@ foreach ($mode in 'hw_test', 'expansion_test', 'storage_test', 'shell') {
 iverilog -g2012 -s trap_csr_tb -o /tmp/lab12-trap-csr.vvp rtl/*.v sim/trap_csr_tb.sv
 vvp /tmp/lab12-trap-csr.vvp
 ```
+
+
+## storage_test 时序修复复测
+
+使用 `synth/build_lab12_timing_fix.tcl -tclargs storage_test` 生成新版储存自检镜像，产物位于 `build_timing_fix/storage_test`。本次实现在报告的全部用户时序约束下通过。WNS 为 +0.385 ns，WHS 为 +0.051 ns，时序失败端点为 0。
+
+CDC 报告将 DDR 校准信号识别为带 ASYNC_REG 的两级同步结构。MIG IP 的内部复位同步链入口仍有一条 CDC-10。四类模式中，本次复测的构建产物对应 storage_test。
