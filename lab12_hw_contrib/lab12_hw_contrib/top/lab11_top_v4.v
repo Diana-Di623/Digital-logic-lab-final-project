@@ -76,6 +76,14 @@ module lab11_top #(
     //----------------------------------------------------------------------
     wire arst_n = ~btn_db & mmcm_locked;
 
+    // Give the MIG reset synchronizer one registered reset source.
+    (* ASYNC_REG = "TRUE" *) reg [1:0] mig_lock_sync = 2'b00;
+    reg mig_sys_rst_n = 1'b0;
+    always @(posedge clk100) begin
+        mig_lock_sync <= {mig_lock_sync[0], mmcm_locked};
+        mig_sys_rst_n <= mig_lock_sync[1] && !btn_db;
+    end
+
     (* ASYNC_REG = "TRUE" *) reg [2:0] rst_sync = 3'b000;
     always @(posedge clk25 or negedge arst_n) begin
         if (!arst_n) rst_sync <= 3'b000;
@@ -113,7 +121,7 @@ module lab11_top #(
     assign aud_pwm = audio_pwm_logic ? 1'bz : 1'b0;
 
     ddr_port u_ddr (
-        .clk(clk25), .rst(core_rst), .clk200(clk200), .sys_rst_n(arst_n),
+        .clk(clk25), .rst(core_rst), .clk200(clk200), .sys_rst_n(mig_sys_rst_n),
         .req(storage_req && !storage_flash), .write_req(storage_write),
         .addr(storage_addr[26:0]), .wdata(storage_wdata), .mask(storage_mask),
         .done(ddr_done), .ready(ddr_ready), .rdata(ddr_rdata), .resp(ddr_resp),
