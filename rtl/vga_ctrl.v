@@ -1,13 +1,13 @@
 `timescale 1ns / 1ps
 `default_nettype none
 //==========================================================================
-// vga_ctrl.v —— 640x480@60 VGA 时序控制器
+// vga_ctrl.v —— 800x600@60 VGA 时序控制器（40 MHz 像素时钟）
 //
 // 来源：win 端 lab00 工程原文件（lab07_on_board 上板验证过），按原文复制，
 //       只加了这一行注释头。https://11.2.1 要求把扫描坐标换算成字符阵列坐标，
 //       本模块只负责时序，坐标换算放在 char_display.v。
 //
-// pclk = 25MHz；h_addr/v_addr 只在 valid 有效期为真实像素坐标 0..639 / 0..479。
+// pclk = 40MHz；h_addr/v_addr 只在 valid 有效期为真实像素坐标 0..799 / 0..599。
 // reset 为**高有效异步复位**；外层统一接 rst。
 //==========================================================================
 module vga_ctrl(
@@ -24,19 +24,20 @@ module vga_ctrl(
     output wire [3:0] vga_b
 );
 
-//640x480分辨率下的VGA参数设置
-parameter h_frontporch = 96;
-parameter h_active     = 144;
-parameter h_backporch  = 784;
-parameter h_total      = 800;
+// VESA 800x600@60: H 128 sync + 88 back + 800 active + 40 front;
+// V 4 sync + 23 back + 600 active + 1 front. Sync polarity is positive.
+parameter h_frontporch = 128;
+parameter h_active     = 216;
+parameter h_backporch  = 1016;
+parameter h_total      = 1056;
 
-parameter v_frontporch = 2;
-parameter v_active     = 35;
-parameter v_backporch  = 515;
-parameter v_total      = 525;
+parameter v_frontporch = 4;
+parameter v_active     = 27;
+parameter v_backporch  = 627;
+parameter v_total      = 628;
 
 //像素计数值
-reg [9:0] x_cnt;
+reg [10:0] x_cnt;
 reg [9:0] y_cnt;
 wire      h_valid;
 wire      v_valid;
@@ -49,7 +50,7 @@ always @(posedge reset or posedge pclk) //行像素计数
         if (x_cnt == h_total)
             x_cnt <= 1;
         else
-            x_cnt <= x_cnt + 10'd1;
+            x_cnt <= x_cnt + 11'd1;
     end
 
 always @(posedge pclk)  //列像素计数
@@ -64,8 +65,8 @@ always @(posedge pclk)  //列像素计数
     end
 
 //生成同步信号
-assign hsync = (x_cnt > h_frontporch);
-assign vsync = (y_cnt > v_frontporch);
+assign hsync = (x_cnt <= h_frontporch);
+assign vsync = (y_cnt <= v_frontporch);
 
 //生成消隐信号
 assign h_valid = (x_cnt > h_active) & (x_cnt <= h_backporch);
@@ -73,8 +74,8 @@ assign v_valid = (y_cnt > v_active) & (y_cnt <= v_backporch);
 assign valid = h_valid & v_valid;
 
 //计算当前有效像素坐标
-assign h_addr = h_valid ? (x_cnt - 10'd145) : {10{1'b0}};
-assign v_addr = v_valid ? (y_cnt - 10'd36) : {10{1'b0}};
+assign h_addr = h_valid ? (x_cnt - 11'd217) : {10{1'b0}};
+assign v_addr = v_valid ? (y_cnt - 10'd28) : {10{1'b0}};
 
 //设置输出的颜色值
 assign vga_r = vga_data[11:8];

@@ -17,6 +17,8 @@ module lab11_core_v4 #(
     parameter INIT_FILE = "../sw/shell.hex"
 ) (
     input  wire clk25,
+    input  wire pixel_clk,
+    input  wire pixel_rst,
     input  wire rst,
     input  wire ps2_clk,
     input  wire ps2_data,
@@ -94,19 +96,20 @@ module lab11_core_v4 #(
 
     wire [12:0] daddr_disp;
     wire [8:0]  ddata_disp;
-    text_stream #(.DEPTH(6300), .AW(13)) u_ts (
-        .clk(clk25), .we(ts_we), .waddr(ts_waddr), .wdata(ts_wdata),
+    text_stream #(.DEPTH(7200), .AW(13)) u_ts (
+        .clk(clk25), .dclk(pixel_clk),
+        .we(ts_we), .waddr(ts_waddr), .wdata(ts_wdata),
         .raddr(ts_raddr), .rdata(ts_rdata),
         .daddr(daddr_disp), .ddata(ddata_disp)
     );
 
     //------------------------------------------------------------------
-    // VGA + 显示（v3 原样）
+    // VGA + 显示：40 MHz 像素域；CPU/编辑器仍在 25 MHz 域。
     //------------------------------------------------------------------
     wire [9:0] h_addr, v_addr;
     wire hs_raw, vs_raw, vga_valid;
     vga_ctrl u_vga (
-        .pclk(clk25), .reset(rst), .vga_data(12'd0),
+        .pclk(pixel_clk), .reset(pixel_rst), .vga_data(12'd0),
         .h_addr(h_addr), .v_addr(v_addr),
         .hsync(hs_raw), .vsync(vs_raw), .valid(vga_valid),
         .vga_r(), .vga_g(), .vga_b()
@@ -134,17 +137,38 @@ module lab11_core_v4 #(
         else     blink_cnt <= blink_cnt + 25'd1;
     end
 
+    wire [1169:0] pixel_line_start;
+    wire [629:0] pixel_line_len;
+    wire [1079:0] pixel_line_color;
+    wire [6:0] pixel_view, pixel_cursor_row, pixel_cursor_col;
+    display_snapshot_cdc u_display_cdc (
+        .cpu_clk(clk25), .cpu_rst(rst),
+        .pixel_clk(pixel_clk), .pixel_rst(pixel_rst),
+        .editor_busy(rb_busy), .cursor_touch(cursor_touch),
+        .line_start_in(line_start_flat), .line_len_in(line_len_flat),
+        .line_color_in(line_color_flat), .view_in(view_offset),
+        .cursor_row_in(cursor_row), .cursor_col_in(cursor_col),
+        .line_start_out(pixel_line_start), .line_len_out(pixel_line_len),
+        .line_color_out(pixel_line_color), .view_out(pixel_view),
+        .cursor_row_out(pixel_cursor_row), .cursor_col_out(pixel_cursor_col)
+    );
+    (* ASYNC_REG = "TRUE" *) reg [1:0] pixel_blink_sync;
+    always @(posedge pixel_clk) begin
+        if (pixel_rst) pixel_blink_sync <= 2'b00;
+        else pixel_blink_sync <= {pixel_blink_sync[0], blink_1hz};
+    end
+
     wire [11:0] pix;
     display u_disp (
-        .clk(clk25), .rst(rst),
+        .clk(pixel_clk), .rst(pixel_rst),
         .h_addr(h_addr), .v_addr(v_addr), .vga_valid(vga_valid),
         .hs_raw(hs_raw), .vs_raw(vs_raw),
-        .rb_busy(rb_busy),
-        .view_offset(view_offset),
-        .line_start_flat(line_start_flat), .line_len_flat(line_len_flat),
-        .line_color_flat(line_color_flat),
-        .cursor_row(cursor_row), .cursor_col(cursor_col),
-        .blink(blink_1hz),
+        .rb_busy(1'b0),
+        .view_offset(pixel_view),
+        .line_start_flat(pixel_line_start), .line_len_flat(pixel_line_len),
+        .line_color_flat(pixel_line_color),
+        .cursor_row(pixel_cursor_row), .cursor_col(pixel_cursor_col),
+        .blink(pixel_blink_sync[1]),
         .ddata(ddata_disp), .daddr(daddr_disp),
         .pix(pix), .hsync(vga_hs), .vsync(vga_vs)
     );

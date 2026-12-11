@@ -21,7 +21,8 @@ module piano_load_tb;
     wire received_valid;
 
     lab11_core_v4 #(.INIT_FILE("../sw/v4_image.hex")) dut (
-        .clk25(clk), .rst(rst), .ps2_clk(1'b1), .ps2_data(1'b1),
+        .clk25(clk), .pixel_clk(clk), .pixel_rst(rst),
+        .rst(rst), .ps2_clk(1'b1), .ps2_data(1'b1),
         .uart_txd_in(rx), .uart_rxd_out(tx),
         .audio_note_data(note), .audio_note_valid(valid),
         .audio_volume(volume), .audio_hold_cycles(hold_cycles)

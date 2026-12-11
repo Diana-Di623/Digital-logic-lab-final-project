@@ -3,10 +3,10 @@
 //==========================================================================
 // editor.v —— 文本流编辑器（v3 架构核心，重写版）
 //
-// 唯一真相：6300 字节文本流（90 行 × 70 列） text_stream（含 0x0D 回车符）+ cursor_idx。
+// 唯一真相：7200 字节文本流（90 行 × 80 列） text_stream（含 0x0D 回车符）+ cursor_idx。
 // 「行」不是存储结构，而是编辑后由 REBUILD 扫描派生：
-//   line_start_r[0..29]  每显示行的起始索引
-//   line_len_r[0..29]    每显示行的可见字符数
+//   line_start_r[0..89]  每显示行的起始索引
+//   line_len_r[0..89]    每显示行的可见字符数
 //   cursor_row/col     光标的显示位置（cursor_idx 查表）
 //
 // 编辑操作全部退化成字符流操作：
@@ -36,7 +36,7 @@ module editor_v4 (
     output reg  [12:0] ts_raddr,
     input  wire [8:0]  ts_rdata,
     // 行表（打包成向量给显示模块，Verilog-2001 不允许非打包数组做端口）
-    output reg  [6:0]  view_offset,        // 视口起点行（显示窗口 30 行）
+    output reg  [6:0]  view_offset,        // 视口起点行（显示窗口 37 行）
     output wire [1169:0] line_start_flat,  // 90 x 13
     output wire [629:0]  line_len_flat,    // 90 x 7
     output wire [1079:0] line_color_flat, // 90 x 12（行颜色 RGB）
@@ -47,7 +47,7 @@ module editor_v4 (
     output reg  [6:0]  cursor_col
 );
 
-    reg [12:0] cursor;        // 光标索引 0..6299
+    reg [12:0] cursor;        // 光标索引 0..7199
     reg [12:0] end_idx;       // 文本流末尾（第一个未用位置）
 
     localparam ST_IDLE      = 5'd0,
@@ -79,7 +79,7 @@ module editor_v4 (
     reg        rb_init;       // 重算：是否已初始化
     reg        after_cr;      // 刚插完 0x0D，还要补一个 '>'
     reg        cur_locked;    // 重算时是否已锁到光标位置
-    reg        need_scroll;   // 自然行数 > 30，需要滚屏
+    reg        need_scroll;   // 自然行数 > 37，需要滚屏
     // 权限位存在 text_stream 的 bit8；这里缓存光标处和光标前一字符的权限
     // （rebuild 扫描时顺便记录，避免大位宽动态索引）
     reg          cur_perm;      // 光标位置字符的权限
@@ -172,12 +172,12 @@ module editor_v4 (
                 // 滚屏优先：任何"需要滚屏"的情况都先滚（含 CPU 写满）
                 if (need_scroll) begin
                     need_scroll <= 1'b0;
-                    sc_start    <= (line_start_r[1] > 13'd0) ? line_start_r[1] : 13'd70;
+                    sc_start    <= (line_start_r[1] > 13'd0) ? line_start_r[1] : 13'd80;
                     i           <= 13'd0;
                     state       <= ST_SC_MOVE;
                 // v4：CPU 写字符 —— 光标先跳到末尾，再走普通插入路径
                 // 文本流满：置 need_scroll，字符留在 FIFO 里等滚完（Q3）
-                end else if (app_valid && (end_idx >= 13'd6300)) begin
+                end else if (app_valid && (end_idx >= 13'd7200)) begin
                     need_scroll <= 1'b1;
                 end else if (app_valid && !app_pop_r) begin
                     app_pop <= 1'b1;
@@ -203,7 +203,7 @@ module editor_v4 (
                     state <= ST_CLEAR;
                 // 键盘字符写满同样的顺序：先置 need_scroll，字符留在 pend 里
                 end else if (pend_valid && (pend_special == 4'd0) &&
-                             (end_idx >= 13'd6300)) begin
+                             (end_idx >= 13'd7200)) begin
                     need_scroll <= 1'b1;
                 end else if (pend_valid && (pend_special == 4'd0)) begin
                     pend_valid <= 1'b0;                  // 消费掉这个键
@@ -335,7 +335,7 @@ module editor_v4 (
                 ts_we    <= 1'b1;
                 ts_waddr <= cursor;
                 ts_wdata <= {ins_is_user, ch};
-                if (end_idx < 13'd6300) begin
+                if (end_idx < 13'd7200) begin
                     end_idx <= end_idx + 13'd1;
                     cursor  <= cursor + 13'd1;
                 end
@@ -426,8 +426,8 @@ module editor_v4 (
                     end
                     // 视口跟随光标：光标在窗口外时滚动窗口
                     // row_now = 本次 rebuild 后的光标行
-                    if (row_now >= view_offset + 7'd30)
-                        view_offset <= row_now - 7'd29;   // 往下滚
+                    if (row_now >= view_offset + 7'd37)
+                        view_offset <= row_now - 7'd36;   // 往下滚
                     else if (row_now < view_offset)
                         view_offset <= row_now;           // 往上滚
                     else
@@ -440,7 +440,7 @@ module editor_v4 (
             end
 
             //==========================================================
-            // 滚屏：文本流满时，找到第一行结束（0x0D 或第 70 个字符），
+            // 滚屏：文本流满时，找到第一行结束（0x0D 或第 80 个字符），
             // 把后面的整体前移，丢掉开头这一行。
             //==========================================================
             ST_SC_MOVE: begin
@@ -474,14 +474,14 @@ module editor_v4 (
                 state    <= ST_SC_MOVE;
             end
             //==========================================================
-            // 清屏：把 6300 字节全写成空格，然后恢复 '>' + 行表
+            // 清屏：把 7200 字节全写成空格，然后恢复 '>' + 行表
             //==========================================================
             ST_CLEAR: begin
                 ts_we    <= 1'b1;
                 ts_waddr <= i;
                 ts_wdata <= 9'h020;
                 i        <= i + 13'd1;
-                if (i == 13'd6299) state <= ST_CLEAR_DONE;
+                if (i == 13'd7199) state <= ST_CLEAR_DONE;
             end
             ST_CLEAR_DONE: begin
                 ts_we    <= 1'b1;
@@ -527,8 +527,8 @@ module editor_v4 (
                         // 已经到第 90 个自然行，后面还有 CR -> 需要滚屏
                         need_scroll <= 1'b1;
                     end
-                end else if (rb_col == 7'd69) begin
-                    line_len_r[rb_row] <= 7'd70;
+                end else if (rb_col == 7'd79) begin
+                    line_len_r[rb_row] <= 7'd80;
                     rb_col <= 7'd0;
                     if (rb_row < 7'd89) begin
                         line_start_r[rb_row + 7'd1] <= i + 13'd1;

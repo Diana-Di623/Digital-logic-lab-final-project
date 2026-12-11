@@ -8,7 +8,7 @@
 //   '>' 就是文本流里的普通字符（每行第一个）
 //   光标就是 (cy,cx) == (cursor_row,cursor_col) 的比较，显示为「反色」
 //
-// 逐像素流水（25MHz，无乘除），**严格 4 级、所有信号同级**：
+// 逐像素流水（40MHz，无乘除），**严格 4 级、所有信号同级**：
 //   级0：h_addr/v_addr -> cx/dot      （坐标）
 //   级1：锁 dot1/row1/valid1/curs1/hs1/vs1/on1；daddr <= line_start[cy]+cx
 //   级2：锁 dot2/row2/valid2/curs2/hs2/vs2/on2；ddata 在此级有效
@@ -42,7 +42,7 @@ module display #(
     // 文本流读口
     input  wire [8:0]   ddata,   // [8]=权限位, [7:0]=字符
     input  wire [1079:0] line_color_flat, // 90 x 12 行颜色 RGB
-    output reg  [12:0]  daddr,   // 13 位：6300 字符
+    output reg  [12:0]  daddr,   // 13 位：7200 字符
     // 像素输出
     output wire [11:0]  pix,     // 12 位 RGB
     output wire         hsync,
@@ -51,8 +51,7 @@ module display #(
 
     //------------------------------------------------------------------
     // 级0：cx / dot 计数器
-    //   屏幕 640px 宽 = 71 格（0..70），所以 cx 到 71 才归零；
-    //   原来到 69 就归零，x=630..639 会落到 cx=0 把第 0 格又画一遍。
+    //   屏幕 800px 宽 = 80 格 × 10 像素；字模占 9 像素，末列留空。
     //------------------------------------------------------------------
     reg [6:0] cx;
     reg [3:0] dot;
@@ -64,57 +63,45 @@ module display #(
         end else if (!vga_valid) begin
             cx  <= 7'd0;
             dot <= 4'd0;
-        end else if (dot == 4'd8) begin
+        end else if (dot == 4'd9) begin
             dot <= 4'd0;
-            cx  <= (cx == 7'd71) ? 7'd0 : (cx + 7'd1);
+            cx  <= cx + 7'd1;
         end else begin
             dot <= dot + 4'd1;
         end
     end
 
-    wire [4:0] cy  = v_addr[8:4];
+    wire [5:0] cy  = v_addr[9:4];
     wire [3:0] row = v_addr[3:0];
 
-    // 行表快照：rebuild 期间冻结。editor 每次编辑都全量重算行表（~6300 拍），
-    // 期间 line_start/line_len 是半成品，显示侧直接查会导致屏幕抖动/串行。
-    reg [1169:0] ls_snap;
-    reg [629:0]  ll_snap;
-    always @(posedge clk) begin
-        if (rst) begin
-            ls_snap <= 1170'd0;
-            ll_snap <= 630'd0;
-        end else if (!rb_busy) begin
-            ls_snap <= line_start_flat;
-            ll_snap <= line_len_flat;
-        end
-    end
-
-    // 视口：屏幕 30 行显示 [view_offset, view_offset+29]
-    wire [6:0]  cy_abs  = view_offset + {2'd0, cy};
-    wire        cy_ok   = (cy < 5'd30) && (cy_abs < 7'd90);
-    wire [12:0] ls_sel  = cy_ok ? ls_snap[cy_abs*13 +: 13] : 13'd0;
-    wire [6:0]  ll_sel  = cy_ok ? ll_snap [cy_abs*7  +: 7 ] : 7'd0;
+    // 视口：屏幕 37 行显示 [view_offset, view_offset+36]
+    wire [6:0]  cy_abs  = view_offset + {1'd0, cy};
+    wire        cy_ok   = (cy < 6'd37) && (cy_abs < 7'd90);
+    wire [12:0] ls_sel  = cy_ok ? line_start_flat[cy_abs*13 +: 13] : 13'd0;
+    wire [6:0]  ll_sel  = cy_ok ? line_len_flat [cy_abs*7  +: 7 ] : 7'd0;
     wire [12:0] d_idx   = ls_sel + {6'd0, cx};
 
-    wire        d_valid = vga_valid && cy_ok && (cx < ll_sel) && (cy < 5'd30);
+    wire        d_valid = vga_valid && cy_ok && (cx < ll_sel);
     wire [6:0]  cur_cy = cursor_row - view_offset;   // 光标在视口内的行
-    wire        is_cursor_now = (cur_cy == {2'd0, cy}) && (cx == cursor_col) && blink;
-    wire        on_now = vga_valid && (h_addr < 10'd630) && (v_addr < 10'd480);
+    wire        is_cursor_now = (cur_cy == {1'd0, cy}) && (cx == cursor_col) && blink;
+    wire        on_now = vga_valid && (h_addr < 10'd800) && (v_addr < 10'd592);
 
     //------------------------------------------------------------------
     // 级1
     //------------------------------------------------------------------
     reg [3:0] dot1, row1;
+    reg [11:0] col1;
     reg       valid1, curs1, hs1, vs1, on1;
 
     always @(posedge clk) begin
         if (rst) begin
-            dot1 <= 4'd0; row1 <= 4'd0;
+            dot1 <= 4'd0; row1 <= 4'd0; col1 <= 12'hfff;
             valid1 <= 0; curs1 <= 0; hs1 <= 1; vs1 <= 1; on1 <= 0;
             daddr  <= 13'd0;
         end else begin
             dot1   <= dot;
             row1   <= row;
+            col1   <= cy_ok ? line_color_flat[cy_abs*12 +: 12] : 12'hfff;
             valid1 <= d_valid;
             curs1  <= is_cursor_now;
             hs1    <= hs_raw;
@@ -138,7 +125,7 @@ module display #(
         end else begin
             dot2   <= dot1;
             row2   <= row1;
-            col2   <= line_color_flat[cy_abs*12 +: 12];
+            col2   <= col1;
             valid2 <= valid1;
             curs2  <= curs1;
             hs2    <= hs1;

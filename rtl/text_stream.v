@@ -8,13 +8,14 @@
 //   [7:0] = 字符
 // 权限位跟着字符一起存、一起搬，不会错位。
 //
-// 深度由 DEPTH 参数决定（90 行 × 70 列 = 6300）。
+// 深度由 DEPTH 参数决定（90 行 × 80 列 = 7200）。
 //==========================================================================
 module text_stream #(
-    parameter DEPTH = 6300,
-    parameter AW    = 13        // 6300 < 8192
+    parameter DEPTH = 7200,
+    parameter AW    = 13        // 7200 < 8192
 ) (
     input  wire          clk,
+    input  wire          dclk,
     input  wire          we,
     input  wire [AW-1:0] waddr,
     input  wire [8:0]    wdata,
@@ -41,7 +42,7 @@ module text_stream #(
         rdata <= mem[raddr];
     end
 
-    always @(posedge clk) begin
+    always @(posedge dclk) begin
         ddata <= mem[daddr];
     end
 

@@ -60,10 +60,12 @@ module lab12_top (
     end
 
     //----------------------------------------------------------------------
-    // 25 MHz（复用 lab11 的 clk_wiz IP）
+    // 25 MHz CPU 时钟 + 独立 40 MHz 像素时钟。
     //----------------------------------------------------------------------
     wire clk25;
     wire mmcm_locked;
+    wire pixel_clk;
+    wire pixel_locked;
 
     clk_wiz_25MHZ u_clk_wiz (
         .clk_in1 (clk100),
@@ -71,11 +73,14 @@ module lab12_top (
         .clk_out1(clk25),
         .locked  (mmcm_locked)
     );
+    vga_clk_40 u_vga_clk (
+        .clk100(clk100), .clk40(pixel_clk), .locked(pixel_locked)
+    );
 
     //----------------------------------------------------------------------
-    // 复位：异步置位 / 同步释放（消费者全在 clk25 域）
+    // 复位：异步置位，在 25 MHz 和 40 MHz 时钟域分别同步释放。
     //----------------------------------------------------------------------
-    wire arst_n = ~btn_db & mmcm_locked;
+    wire arst_n = ~btn_db & mmcm_locked & pixel_locked;
 
     reg [2:0] rst_sync = 3'b000;
     always @(posedge clk25 or negedge arst_n) begin
@@ -84,6 +89,12 @@ module lab12_top (
     end
 
     wire core_rst = ~rst_sync[2];      // 核内用高有效 rst
+    reg [2:0] pixel_rst_sync = 3'b000;
+    always @(posedge pixel_clk or negedge arst_n) begin
+        if (!arst_n) pixel_rst_sync <= 3'b000;
+        else pixel_rst_sync <= {pixel_rst_sync[1:0], 1'b1};
+    end
+    wire pixel_rst = ~pixel_rst_sync[2];
 
     //----------------------------------------------------------------------
     // v4 核心
@@ -95,6 +106,8 @@ module lab12_top (
 
     lab11_core_v4 #(.INIT_FILE(INIT_FILE)) u_core (
         .clk25        (clk25),
+        .pixel_clk    (pixel_clk),
+        .pixel_rst    (pixel_rst),
         .rst          (core_rst),
         .ps2_clk      (ps2_clk),
         .ps2_data     (ps2_data),
