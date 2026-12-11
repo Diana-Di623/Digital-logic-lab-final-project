@@ -18,14 +18,8 @@ module ddr_port (
     inout wire [15:0] ddr2_dq,
     inout wire [1:0] ddr2_dqs_p, ddr2_dqs_n
 );
-    wire ui_clk, ui_reset, calibrated;
-    (* ASYNC_REG = "TRUE" *) reg [1:0] ui_rst_sync = 2'b11;
-    wire ui_async_reset = ui_reset || !sys_rst_n;
-    always @(posedge ui_clk or posedge ui_async_reset) begin
-        if (ui_async_reset) ui_rst_sync <= 2'b11;
-        else ui_rst_sync <= {ui_rst_sync[0], 1'b0};
-    end
-    wire ui_rst = ui_rst_sync[1];
+    // The MIG drives this reset already synchronized to ui_clk.
+    wire ui_clk, ui_rst, calibrated;
     (* ASYNC_REG = "TRUE" *) reg [1:0] calib_sync;
     always @(posedge clk) begin
         if (rst) calib_sync <= 2'b00;
@@ -122,7 +116,7 @@ module ddr_port (
 
     lab12_mig u_mig (
         .sys_clk_i(clk200), .sys_rst(sys_rst_n),
-        .ui_clk(ui_clk), .ui_clk_sync_rst(ui_reset), .aresetn(!ui_rst),
+        .ui_clk(ui_clk), .ui_clk_sync_rst(ui_rst), .aresetn(!ui_rst),
         .init_calib_complete(calibrated), .mmcm_locked(),
         .app_sr_req(1'b0), .app_ref_req(1'b0), .app_zq_req(1'b0),
         .app_sr_active(), .app_ref_ack(), .app_zq_ack(),
