@@ -78,37 +78,22 @@ def main():
             mem[rec + 16 + k] = (size >> (8 * k)) & 0xFF
         print("  注册 %-12s -> %#06x  (size=%d)" % (name, entry, size))
 
-    # 输出：按地址排序，连续段用 @ 分隔
-    addrs = sorted(mem)
-    if not addrs:
+    # 输出：按字地址排序，每个字只输出一次；只有地址不连续时才用 @ 跳转。
+    # 旧实现按字节循环，满 4 字节后已经 flush，却在下一个字开始时再次
+    # flush 空缓冲，写出一个零字，随后用 @ 回退重写同一地址。
+    words = sorted({a // 4 for a in mem})
+    if not words:
         print("空")
         return 1
     lines = []
-    cur_word = None
-    word_bytes = []
-    addr0 = None
-
-    def flush():
-        nonlocal word_bytes, cur_word
-        while len(word_bytes) < 4:
-            word_bytes.append(0)
-        w = word_bytes[0] | (word_bytes[1] << 8) | (word_bytes[2] << 16) | (word_bytes[3] << 24)
-        lines.append("%08x" % w)
-        word_bytes = []
-
-    for a in addrs:
-        if addr0 is None:
-            addr0 = a & ~3
-            lines.append("@%08x" % (addr0 // 4))
-        if a // 4 != addr0 // 4:
-            flush()
-            addr0 = a & ~3
-            lines.append("@%08x" % (addr0 // 4))
-        word_bytes.append(mem[a])
-        if len(word_bytes) == 4:
-            flush()
-    if word_bytes:
-        flush()
+    previous = None
+    for word_addr in words:
+        if previous is None or word_addr != previous + 1:
+            lines.append("@%08x" % word_addr)
+        byte_addr = word_addr * 4
+        value = sum(mem.get(byte_addr + i, 0) << (8 * i) for i in range(4))
+        lines.append("%08x" % value)
+        previous = word_addr
 
     with open(args.out, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
